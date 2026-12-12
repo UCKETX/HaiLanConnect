@@ -217,13 +217,7 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          name: HaiLanConnect v${{ github.ref_name }}
-          prerelease: true
-          body: |
-            # HaiLanConnect v${{ github.ref_name }}
-
-            **这是一个初代测试版本，不建议在生产环境中使用。**
-
-            当前版本仅用于功能验证、兼容性测试和试用反馈。
+          name: HaiLanConnect ${{ github.ref_name }}
+          prerelease: false
           files: release-assets/*
           generate_release_notes: true

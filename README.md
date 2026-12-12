@@ -85,7 +85,7 @@
 - `HaiLanConnect-Android-release.apk`（正式签名 Android 客户端）
 
 ### 服务端部署
-1. 将 `HaiLanConnect-2.0.0.jar` 放入 Paper 1.21.x 服务端的 `plugins/` 目录（按需安装 **Vault + 经济插件** 及 **LuckPerms**）。
+1. 将 `HaiLanConnect-<version>.jar` 放入 Paper 1.21.x 服务端的 `plugins/` 目录（按需安装 **Vault + 经济插件** 及 **LuckPerms**）。
 2. 启动服务端，自动生成 `plugins/HaiLanConnect/config.yml`（默认开启内置 TLS 并生成 32 位随机主密钥）与自签名证书 `plugins/HaiLanConnect/certs/hailan-tls.p12`。
 3. 防火墙放行桥接端口（默认 TCP `25580`）。
 4. 直接打开 `plugins/HaiLanConnect/config.yml` 查看 `security.token`（也可在 `security.tokens` 添加 `viewer` / `moderator` 设备密钥，保存后执行 `/hailan reload` 生效）。

@@ -782,7 +782,7 @@ class ProfilesSettingsPage extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'HaiLanConnect v2.0.0 · Liquid Glass & Zero-Trust TLS\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，内置端到端 TLS + TOFU 证书指纹固定、Android Keystore 硬件加密密钥存储与三级角色分级，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、玩家控制与流式控制台。',
+                'HaiLanConnect v1.0.1 · Liquid Glass & Zero-Trust TLS\n配合 Paper 1.21.x 插件 HaiLanConnect 使用，内置端到端 TLS + TOFU 证书指纹固定、Android Keystore 硬件加密密钥存储与三级角色分级，实时监控 VPS CPU / 内存 / 负载热力图 / 运行时长与 TPS，并集成 Vault 经济、LuckPerms 权限组、多封禁插件联动、玩家控制与流式控制台。',
                 style: FlText.footnote(context).copyWith(height: 1.55),
               ),
             ),
