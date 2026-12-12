@@ -294,6 +294,15 @@ public final class SystemMetricsService {
             EconomyService economyService,
             LuckPermsService luckPermsService
     ) {
+        return buildOverview(config, economyService, luckPermsService, null);
+    }
+
+    public Map<String, Object> buildOverview(
+            BridgeConfig config,
+            EconomyService economyService,
+            LuckPermsService luckPermsService,
+            BanService banService
+    ) {
         ServerSnapshot snap = this.serverSnapshot;
         RuntimeMXBean runtimeBean = ManagementFactory.getRuntimeMXBean();
 
@@ -324,6 +333,7 @@ public final class SystemMetricsService {
         integrations.put("currencySingular", economyService.getCurrencySingular());
         integrations.put("currencyPlural", economyService.getCurrencyPlural());
         integrations.put("luckPermsAvailable", luckPermsService.isAvailable());
+        integrations.put("banProvider", banService != null ? banService.getProviderName() : BanService.Provider.VANILLA.displayName());
 
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("timestampMs", System.currentTimeMillis());

@@ -19,7 +19,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -32,30 +31,49 @@ public final class PlayerService {
     private final JavaPlugin plugin;
     private final EconomyService economyService;
     private final LuckPermsService luckPermsService;
+    private final BanService banService;
 
-    public PlayerService(JavaPlugin plugin, EconomyService economyService, LuckPermsService luckPermsService) {
+    public PlayerService(
+            JavaPlugin plugin,
+            EconomyService economyService,
+            LuckPermsService luckPermsService,
+            BanService banService
+    ) {
         this.plugin = plugin;
         this.economyService = economyService;
         this.luckPermsService = luckPermsService;
+        this.banService = banService;
     }
 
     public Map<String, Object> getPlayersOverview() throws Exception {
-        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+        // Collect Bukkit online players & vanilla ban entries on the Paper main thread
+        SyncOverviewSnapshot snapshot = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
             List<Map<String, Object>> onlineList = new ArrayList<>();
             for (Player player : Bukkit.getOnlinePlayers()) {
                 onlineList.add(serializeOnlinePlayer(player));
             }
             onlineList.sort(Comparator.comparing(m -> String.valueOf(m.get("name")).toLowerCase(Locale.ROOT)));
-
-            List<Map<String, Object>> bannedList = collectBannedPlayers();
-
-            Map<String, Object> map = new LinkedHashMap<>();
-            map.put("onlineCount", onlineList.size());
-            map.put("maxPlayers", Bukkit.getMaxPlayers());
-            map.put("online", onlineList);
-            map.put("banned", bannedList);
-            return map;
+            List<Map<String, Object>> vanillaBans = collectVanillaBannedPlayers();
+            return new SyncOverviewSnapshot(onlineList, Bukkit.getMaxPlayers(), vanillaBans);
         }).get(10, TimeUnit.SECONDS);
+
+        // Query external ban plugins (LiteBans / LibertyBans / AdvancedBan) strictly OFF the main thread
+        List<Map<String, Object>> bannedList = banService.listActiveBans(snapshot.vanillaBans());
+
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("onlineCount", snapshot.online().size());
+        map.put("maxPlayers", snapshot.maxPlayers());
+        map.put("banProvider", banService.getProviderName());
+        map.put("online", snapshot.online());
+        map.put("banned", bannedList);
+        return map;
+    }
+
+    private record SyncOverviewSnapshot(
+            List<Map<String, Object>> online,
+            int maxPlayers,
+            List<Map<String, Object>> vanillaBans
+    ) {
     }
 
     public OfflinePlayer resolvePlayer(String query) throws Exception {
@@ -115,6 +133,10 @@ public final class PlayerService {
             return map;
         }).get(10, TimeUnit.SECONDS);
 
+        // Check external ban plugin status off the Paper main thread
+        boolean vanillaBanned = Boolean.TRUE.equals(base.get("banned"));
+        base.put("banned", banService.isPlayerBanned(target.getUniqueId(), vanillaBanned));
+
         if (luckPermsService.isAvailable()) {
             try {
                 Map<String, Object> lpDetails = luckPermsService.getUserDetails(target.getUniqueId(), target.getName());
@@ -159,75 +181,54 @@ public final class PlayerService {
         }
 
         if ("unban".equals(action) || "pardon".equals(action)) {
-            if (targetQuery == null || targetQuery.isBlank()) {
-                throw new IllegalArgumentException("目标玩家不能为空");
-            }
-            String trimmed = targetQuery.trim();
-            return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
-                ProfileBanList banList = Bukkit.getBanList(BanListType.PROFILE);
-                boolean pardoned = false;
-                for (var entry : banList.getEntries()) {
-                    if (!(entry.getBanTarget() instanceof org.bukkit.profile.PlayerProfile profile)) {
-                        continue;
-                    }
-                    boolean nameMatch = profile.getName() != null && profile.getName().equalsIgnoreCase(trimmed);
-                    boolean uuidMatch = profile.getUniqueId() != null && profile.getUniqueId().toString().equalsIgnoreCase(trimmed);
-                    if (nameMatch || uuidMatch) {
-                        banList.pardon(profile);
-                        pardoned = true;
-                        break;
-                    }
-                }
-                if (!pardoned) {
-                    try {
-                        OfflinePlayer p = Bukkit.getOfflinePlayerIfCached(trimmed);
-                        if (p != null) {
-                            banList.pardon(p.getPlayerProfile());
-                            pardoned = true;
-                        }
-                    } catch (Throwable ignored) {
-                        // Ignore
-                    }
-                }
-                if (!pardoned) {
-                    throw new IllegalArgumentException("封禁列表中未找到该玩家: " + trimmed);
-                }
-                if (auditLog) {
-                    plugin.getLogger().info("[App Player] 解封玩家: " + trimmed);
-                }
-                Map<String, Object> res = new LinkedHashMap<>();
-                res.put("action", "unban");
-                res.put("target", trimmed);
-                res.put("message", "已解除封禁: " + trimmed);
-                return res;
-            }).get(10, TimeUnit.SECONDS);
+            String message = banService.unbanPlayer(targetQuery, auditLog);
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("action", "unban");
+            res.put("target", targetQuery != null ? targetQuery.trim() : "");
+            res.put("provider", banService.getProviderName());
+            res.put("message", message);
+            return res;
         }
 
         OfflinePlayer target = resolvePlayer(targetQuery);
         String targetName = target.getName() != null ? target.getName() : target.getUniqueId().toString();
+
+        if ("ban".equals(action)) {
+            String resultMsg = banService.banPlayer(target, targetName, reason, durationMinutes);
+            if (auditLog) {
+                plugin.getLogger().info("[App Player] " + resultMsg);
+            }
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("action", "ban");
+            res.put("target", targetName);
+            res.put("provider", banService.getProviderName());
+            res.put("message", resultMsg);
+            return res;
+        }
+
+        if ("kick".equals(action)) {
+            Player online = Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+                Player p = target.getPlayer();
+                requireOnline(p, targetName);
+                return p;
+            }).get(10, TimeUnit.SECONDS);
+            String resultMsg = banService.kickPlayer(online, targetName, reason);
+            if (auditLog) {
+                plugin.getLogger().info("[App Player] " + resultMsg);
+            }
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("action", "kick");
+            res.put("target", targetName);
+            res.put("provider", banService.getProviderName());
+            res.put("message", resultMsg);
+            return res;
+        }
 
         return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
             Player online = target.getPlayer();
             String resultMsg;
 
             switch (action) {
-                case "kick" -> {
-                    requireOnline(online, targetName);
-                    String kickReason = (reason != null && !reason.isBlank()) ? reason : "已被管理员移出服务器";
-                    online.kick(Component.text(kickReason));
-                    resultMsg = "已踢出玩家 " + targetName;
-                }
-                case "ban" -> {
-                    String banReason = (reason != null && !reason.isBlank()) ? reason : "违反服务器规则";
-                    Date expires = durationMinutes > 0
-                            ? new Date(System.currentTimeMillis() + durationMinutes * 60_000L)
-                            : null;
-                    target.ban(banReason, expires, "HaiLanConnect");
-                    if (online != null && online.isOnline()) {
-                        online.kick(Component.text("你已被封禁: " + banReason));
-                    }
-                    resultMsg = "已封禁玩家 " + targetName + (expires == null ? "（永久）" : "（" + durationMinutes + " 分钟）");
-                }
                 case "gamemode" -> {
                     requireOnline(online, targetName);
                     if (value == null || value.isBlank()) {
@@ -353,7 +354,7 @@ public final class PlayerService {
         return map;
     }
 
-    private List<Map<String, Object>> collectBannedPlayers() {
+    private List<Map<String, Object>> collectVanillaBannedPlayers() {
         List<Map<String, Object>> list = new ArrayList<>();
         try {
             ProfileBanList banList = Bukkit.getBanList(BanListType.PROFILE);
@@ -365,6 +366,7 @@ public final class PlayerService {
                 item.put("uuid", profile != null && profile.getUniqueId() != null ? profile.getUniqueId().toString() : "");
                 item.put("reason", entry.getReason() != null ? entry.getReason() : "");
                 item.put("source", entry.getSource());
+                item.put("provider", BanService.Provider.VANILLA.displayName());
                 item.put("createdAt", entry.getCreated() != null ? entry.getCreated().getTime() : 0L);
                 item.put("expiresAt", entry.getExpiration() != null ? entry.getExpiration().getTime() : 0L);
                 list.add(item);
@@ -377,6 +379,7 @@ public final class PlayerService {
                 item.put("uuid", p.getUniqueId().toString());
                 item.put("reason", "");
                 item.put("source", "Server");
+                item.put("provider", BanService.Provider.VANILLA.displayName());
                 item.put("createdAt", 0L);
                 item.put("expiresAt", 0L);
                 list.add(item);

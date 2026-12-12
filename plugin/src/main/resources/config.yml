@@ -60,3 +60,16 @@ metrics:
 economy:
   # 经济排行榜最多扫描的离线玩家数量（防止大服扫盘卡顿）
   top-scan-limit: 300
+
+bans:
+  # 封禁插件联动模式：
+  #   auto        -> 自动检测（按优先级：LiteBans -> LibertyBans -> AdvancedBan -> CMI -> Essentials -> 原版 Paper）
+  #   litebans / libertybans / advancedban / cmi / essentials / vanilla -> 强制指定对应后端
+  #   custom      -> 使用下方自定义指令模板适配任意其他封禁插件
+  provider: "auto"
+  # 仅在 provider 为 custom 时生效，可用占位符：{player} {uuid} {duration} {reason}
+  commands:
+    ban: "ban {player} {reason}"
+    tempban: "tempban {player} {duration} {reason}"
+    unban: "unban {player}"
+    kick: "kick {player} {reason}"

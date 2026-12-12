@@ -381,6 +381,14 @@ class DashboardPage extends StatelessWidget {
                             ? FlPillTone.primary
                             : FlPillTone.idle,
                       ),
+                      if (overview != null &&
+                          overview.integrations.banProvider.isNotEmpty &&
+                          overview.integrations.banProvider != 'Vanilla')
+                        FlStatusPill(
+                          label: '封禁 · ${overview.integrations.banProvider}',
+                          icon: Icons.gavel_outlined,
+                          tone: FlPillTone.primary,
+                        ),
                       if (controller.authInfo != null)
                         FlStatusPill(
                           label: '角色 · ${controller.currentRole.labelZh}',

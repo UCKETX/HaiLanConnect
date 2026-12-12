@@ -725,12 +725,26 @@ class _PlayersPageState extends State<PlayersPage> {
                   children: [
                     Row(
                       children: [
-                        Text(b.name, style: FlText.subheadline(context, emphasized: true)),
+                        Flexible(
+                          child: Text(
+                            b.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: FlText.subheadline(context, emphasized: true),
+                          ),
+                        ),
                         const SizedBox(width: 8),
                         FlStatusPill(
                           label: b.isPermanent ? '永久' : '限时',
                           tone: FlPillTone.error,
                         ),
+                        if (b.provider.isNotEmpty && b.provider != 'Vanilla') ...[
+                          const SizedBox(width: 6),
+                          FlStatusPill(
+                            label: b.provider,
+                            tone: FlPillTone.idle,
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 3),

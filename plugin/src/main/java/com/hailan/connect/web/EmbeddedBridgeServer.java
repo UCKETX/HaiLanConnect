@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.hailan.connect.config.BridgeConfig;
+import com.hailan.connect.service.BanService;
 import com.hailan.connect.service.ConsoleService;
 import com.hailan.connect.service.EconomyService;
 import com.hailan.connect.service.LuckPermsService;
@@ -66,6 +67,7 @@ public final class EmbeddedBridgeServer {
     private final ConsoleService consoleService;
     private final EconomyService economyService;
     private final LuckPermsService luckPermsService;
+    private final BanService banService;
 
     private static final int MAX_AUTH_FAILURES = 10;
     private static final long AUTH_WINDOW_MS = 60_000L;
@@ -93,6 +95,20 @@ public final class EmbeddedBridgeServer {
             EconomyService economyService,
             LuckPermsService luckPermsService
     ) {
+        this(pluginVersion, config, tlsBundle, httpHandler, metricsService, consoleService, economyService, luckPermsService, null);
+    }
+
+    public EmbeddedBridgeServer(
+            String pluginVersion,
+            BridgeConfig config,
+            TlsContextFactory.TlsBundle tlsBundle,
+            BridgeHttpHandler httpHandler,
+            SystemMetricsService metricsService,
+            ConsoleService consoleService,
+            EconomyService economyService,
+            LuckPermsService luckPermsService,
+            BanService banService
+    ) {
         this.pluginVersion = pluginVersion;
         this.config = config;
         this.tlsBundle = tlsBundle;
@@ -101,6 +117,7 @@ public final class EmbeddedBridgeServer {
         this.consoleService = consoleService;
         this.economyService = economyService;
         this.luckPermsService = luckPermsService;
+        this.banService = banService;
     }
 
     public void start() throws InterruptedException {
@@ -394,7 +411,7 @@ public final class EmbeddedBridgeServer {
                         workerExecutor.execute(() -> {
                             try {
                                 Map<String, Object> overview = new LinkedHashMap<>(
-                                        metricsService.buildOverview(config, economyService, luckPermsService)
+                                        metricsService.buildOverview(config, economyService, luckPermsService, banService)
                                 );
                                 overview.put("auth", authEntry.toPublicAuthMap());
 

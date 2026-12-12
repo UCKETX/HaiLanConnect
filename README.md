@@ -67,6 +67,7 @@
 - **7 日活跃与实时负载热力图持久化**：即使没有手机连接也轻量采集 `7日 × 12时段` 周活跃矩阵，原子落盘至 `plugins/HaiLanConnect/heatmap-cache.json`，重启不丢数据。
 - **纯 Vault 经济管理**：直接通过 **Vault API** 对接 EssentialsX、XConomy、CMI 等经济插件，支持财富排行（10 秒缓存）、余额查询与增/扣/设余额。
 - **LuckPerms v5 权限组管理**：查看 / 创建 / 删除权限组（保护 `default` 组与防循环继承）、权重与前后缀编辑、权限节点、玩家主组与永久 / 限时继承组管理，自动推送多服同步更新。
+- **多封禁插件无缝兼容**：自动检测并原生联动 **LiteBans**（异步读取数据库活跃封禁与命名空间指令）、**LibertyBans**、**AdvancedBan**、**CMI**、**EssentialsX** 与原版 Paper 封禁列表，并支持在 `config.yml` 通过 `bans.provider: custom` 自定义指令模板适配任意封禁插件。
 - **玩家控制与流式控制台**：在线 / 离线玩家查询、踢出、永久 / 限时封禁、解封、游戏模式切换、回血饱食、传送、OP 管理、私信、全服公告，以及 Log4j2 实时控制台日志流与主线程安全指令执行。
 
 ### 3. 液态玻璃 Android 客户端 (`android-app/`)
@@ -91,7 +92,7 @@
 5. 打开 Android App，点击 **添加服务器**，填入 **服务器地址 + 端口号 + 认证密钥 (Token)**；首次连接时核对弹窗中的 **SHA-256 指纹**（与服务端 `/hailan status` 输出一致）并点击信任固定即可！
 
 ### 常用服务端指令（权限 `hailanconnect.admin`，默认 OP；别名 `/hlc`、`/hailanconnect`、`/lianjie`）
-- `/hailan status` — 查看监听地址、TLS 模式、证书 SHA-256 指纹、密钥数、在线客户端数与 Vault/LuckPerms 联动状态
+- `/hailan status` — 查看监听地址、TLS 模式、证书 SHA-256 指纹、密钥数、在线客户端数与 Vault / LuckPerms / 封禁后端联动状态
 - `/hailan reload` — 重载配置与密钥列表并平滑重启服务（立即踢下线已吊销密钥的会话）
 
 ---

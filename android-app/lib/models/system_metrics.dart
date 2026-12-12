@@ -345,6 +345,7 @@ class IntegrationsInfo {
   final String currencySingular;
   final String currencyPlural;
   final bool luckPermsAvailable;
+  final String banProvider;
 
   const IntegrationsInfo({
     required this.vaultAvailable,
@@ -352,15 +353,18 @@ class IntegrationsInfo {
     required this.currencySingular,
     required this.currencyPlural,
     required this.luckPermsAvailable,
+    this.banProvider = 'Vanilla',
   });
 
   factory IntegrationsInfo.fromJson(Map<String, dynamic> json) {
+    final bp = (json['banProvider'] ?? 'Vanilla').toString().trim();
     return IntegrationsInfo(
       vaultAvailable: json['vaultAvailable'] == true,
       economyProvider: (json['economyProvider'] ?? '').toString(),
       currencySingular: (json['currencySingular'] ?? '').toString(),
       currencyPlural: (json['currencyPlural'] ?? '').toString(),
       luckPermsAvailable: json['luckPermsAvailable'] == true,
+      banProvider: bp.isEmpty ? 'Vanilla' : bp,
     );
   }
 }

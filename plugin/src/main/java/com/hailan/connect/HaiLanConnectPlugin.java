@@ -1,6 +1,7 @@
 package com.hailan.connect;
 
 import com.hailan.connect.config.BridgeConfig;
+import com.hailan.connect.service.BanService;
 import com.hailan.connect.service.ConsoleService;
 import com.hailan.connect.service.EconomyService;
 import com.hailan.connect.service.LuckPermsService;
@@ -36,6 +37,7 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
     private ConsoleService consoleService;
     private EconomyService economyService;
     private LuckPermsService luckPermsService;
+    private BanService banService;
     private PlayerService playerService;
     private EmbeddedBridgeServer webServer;
 
@@ -66,7 +68,8 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
         );
         this.economyService = new EconomyService(this);
         this.luckPermsService = new LuckPermsService(this);
-        this.playerService = new PlayerService(this, economyService, luckPermsService);
+        this.banService = new BanService(this, bridgeConfig);
+        this.playerService = new PlayerService(this, economyService, luckPermsService, banService);
         this.consoleService = new ConsoleService(
                 this,
                 bridgeConfig.getConsoleHistorySize(),
@@ -98,7 +101,8 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
                 consoleService,
                 playerService,
                 economyService,
-                luckPermsService
+                luckPermsService,
+                banService
         );
 
         this.webServer = new EmbeddedBridgeServer(
@@ -109,7 +113,8 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
                 metricsService,
                 consoleService,
                 economyService,
-                luckPermsService
+                luckPermsService,
+                banService
         );
 
         this.consoleService.setLiveListener(entry -> {
@@ -151,7 +156,7 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
                     metricsService.sampleAsyncSystemMetrics();
                     if (webServer != null && webServer.getConnectedClientCount() > 0) {
                         Map<String, Object> overview = metricsService.buildOverview(
-                                bridgeConfig, economyService, luckPermsService
+                                bridgeConfig, economyService, luckPermsService, banService
                         );
                         webServer.broadcastEvent("metrics", overview);
                     }
@@ -160,14 +165,17 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
                 intervalTicks
         );
 
-        // Refresh Vault & LuckPerms hooks 1 tick after full server startup in case softdepends register late
+        // Refresh Vault, LuckPerms & Ban plugin hooks 1 tick after full server startup in case softdepends register late
         Bukkit.getScheduler().runTaskLater(this, () -> {
             economyService.refreshHook();
             luckPermsService.refreshHook();
+            banService.refreshHook();
             getLogger().info("联动状态 -> Vault 经济: "
                     + (economyService.isAvailable() ? economyService.getProviderName() : "未检测到")
                     + " | LuckPerms: "
-                    + (luckPermsService.isAvailable() ? "已连接" : "未检测到"));
+                    + (luckPermsService.isAvailable() ? "已连接" : "未检测到")
+                    + " | 封禁后端: "
+                    + banService.getProviderName());
         }, 1L);
     }
 
@@ -242,6 +250,7 @@ public final class HaiLanConnectPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage(Component.text("已连接 App 数: " + (webServer != null ? webServer.getConnectedClientCount() : 0), NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("Vault 经济: " + (economyService.isAvailable() ? economyService.getProviderName() : "未连接"), NamedTextColor.GRAY));
                 sender.sendMessage(Component.text("LuckPerms: " + (luckPermsService.isAvailable() ? "已连接" : "未连接"), NamedTextColor.GRAY));
+                sender.sendMessage(Component.text("封禁后端: " + (banService != null ? banService.getProviderName() : "Vanilla"), NamedTextColor.GRAY));
             }
             case "reload" -> {
                 stopBridge();

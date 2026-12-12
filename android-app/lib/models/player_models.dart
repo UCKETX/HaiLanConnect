@@ -86,6 +86,7 @@ class BannedPlayerInfo {
   final String uuid;
   final String reason;
   final String source;
+  final String provider;
   final int createdAt;
   final int expiresAt;
 
@@ -94,6 +95,7 @@ class BannedPlayerInfo {
     required this.uuid,
     required this.reason,
     required this.source,
+    this.provider = 'Vanilla',
     required this.createdAt,
     required this.expiresAt,
   });
@@ -101,11 +103,13 @@ class BannedPlayerInfo {
   bool get isPermanent => expiresAt <= 0;
 
   factory BannedPlayerInfo.fromJson(Map<String, dynamic> json) {
+    final prov = (json['provider'] ?? 'Vanilla').toString().trim();
     return BannedPlayerInfo(
       name: (json['name'] ?? 'Unknown').toString(),
       uuid: (json['uuid'] ?? '').toString(),
       reason: (json['reason'] ?? '').toString(),
       source: (json['source'] ?? 'Server').toString(),
+      provider: prov.isEmpty ? 'Vanilla' : prov,
       createdAt: _numToInt(json['createdAt'], 0),
       expiresAt: _numToInt(json['expiresAt'], 0),
     );
@@ -115,12 +119,14 @@ class BannedPlayerInfo {
 class PlayersOverview {
   final int onlineCount;
   final int maxPlayers;
+  final String banProvider;
   final List<PlayerInfo> online;
   final List<BannedPlayerInfo> banned;
 
   const PlayersOverview({
     required this.onlineCount,
     required this.maxPlayers,
+    this.banProvider = 'Vanilla',
     required this.online,
     required this.banned,
   });
@@ -128,9 +134,11 @@ class PlayersOverview {
   factory PlayersOverview.fromJson(Map<String, dynamic> json) {
     final onlineRaw = json['online'] as List? ?? const [];
     final bannedRaw = json['banned'] as List? ?? const [];
+    final bp = (json['banProvider'] ?? 'Vanilla').toString().trim();
     return PlayersOverview(
       onlineCount: _numToInt(json['onlineCount'], onlineRaw.length),
       maxPlayers: _numToInt(json['maxPlayers'], 20),
+      banProvider: bp.isEmpty ? 'Vanilla' : bp,
       online: onlineRaw
           .whereType<Map>()
           .map((e) => PlayerInfo.fromJson(Map<String, dynamic>.from(e)))

@@ -97,6 +97,20 @@ public final class BridgeConfig {
         }
     }
 
+    public record BanCommands(
+            String ban,
+            String tempban,
+            String unban,
+            String kick
+    ) {
+        public static final BanCommands DEFAULT = new BanCommands(
+                "ban {player} {reason}",
+                "tempban {player} {duration} {reason}",
+                "unban {player}",
+                "kick {player} {reason}"
+        );
+    }
+
     private final String bindHost;
     private final int port;
     private final String displayName;
@@ -112,6 +126,8 @@ public final class BridgeConfig {
     private final int pushIntervalSeconds;
     private final int consoleHistorySize;
     private final int economyTopScanLimit;
+    private final String banProvider;
+    private final BanCommands banCommands;
 
     public BridgeConfig(
             String bindHost,
@@ -130,6 +146,46 @@ public final class BridgeConfig {
             int consoleHistorySize,
             int economyTopScanLimit
     ) {
+        this(
+                bindHost,
+                port,
+                displayName,
+                tlsEnabled,
+                tlsMode,
+                tlsKeystorePath,
+                tlsCertPath,
+                tlsKeyPath,
+                token,
+                tokens,
+                ipWhitelist,
+                auditLog,
+                pushIntervalSeconds,
+                consoleHistorySize,
+                economyTopScanLimit,
+                "auto",
+                BanCommands.DEFAULT
+        );
+    }
+
+    public BridgeConfig(
+            String bindHost,
+            int port,
+            String displayName,
+            boolean tlsEnabled,
+            String tlsMode,
+            String tlsKeystorePath,
+            String tlsCertPath,
+            String tlsKeyPath,
+            String token,
+            List<TokenEntry> tokens,
+            Set<String> ipWhitelist,
+            boolean auditLog,
+            int pushIntervalSeconds,
+            int consoleHistorySize,
+            int economyTopScanLimit,
+            String banProvider,
+            BanCommands banCommands
+    ) {
         this.bindHost = bindHost;
         this.port = port;
         this.displayName = displayName;
@@ -145,6 +201,8 @@ public final class BridgeConfig {
         this.pushIntervalSeconds = pushIntervalSeconds;
         this.consoleHistorySize = consoleHistorySize;
         this.economyTopScanLimit = economyTopScanLimit;
+        this.banProvider = (banProvider == null || banProvider.isBlank()) ? "auto" : banProvider.trim().toLowerCase(Locale.ROOT);
+        this.banCommands = banCommands != null ? banCommands : BanCommands.DEFAULT;
     }
 
     public static BridgeConfig load(JavaPlugin plugin) {
@@ -252,6 +310,14 @@ public final class BridgeConfig {
         int historySize = Math.max(50, Math.min(2000, cfg.getInt("metrics.console-history-size", 300)));
         int topScanLimit = Math.max(20, Math.min(5000, cfg.getInt("economy.top-scan-limit", 300)));
 
+        String banProvider = cfg.getString("bans.provider", "auto");
+        BanCommands banCommands = new BanCommands(
+                cfg.getString("bans.commands.ban", BanCommands.DEFAULT.ban()),
+                cfg.getString("bans.commands.tempban", BanCommands.DEFAULT.tempban()),
+                cfg.getString("bans.commands.unban", BanCommands.DEFAULT.unban()),
+                cfg.getString("bans.commands.kick", BanCommands.DEFAULT.kick())
+        );
+
         return new BridgeConfig(
                 bindHost.trim(),
                 port,
@@ -267,7 +333,9 @@ public final class BridgeConfig {
                 auditLog,
                 pushInterval,
                 historySize,
-                topScanLimit
+                topScanLimit,
+                banProvider,
+                banCommands
         );
     }
 
@@ -379,5 +447,13 @@ public final class BridgeConfig {
 
     public int getEconomyTopScanLimit() {
         return economyTopScanLimit;
+    }
+
+    public String getBanProvider() {
+        return banProvider;
+    }
+
+    public BanCommands getBanCommands() {
+        return banCommands;
     }
 }

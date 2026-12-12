@@ -33,14 +33,14 @@
 | --- | --- | --- | --- |
 | `GET` | `/api/ping` | 公开 | 无需鉴权的存活探测，返回插件名称（`HaiLanConnect`）、版本、服务器名称与 `tlsEnabled` |
 | `GET` | `/api/v1/auth/me` | `viewer` | 返回当前已认证密钥的 `tokenId`、`role` 与 `permissions`（绝不返回密钥原文） |
-| `GET` | `/api/v1/overview` | `viewer` | 完整概览：Paper 指标（TPS/MSPT/在线人数/世界区块实体/开服时长）、VPS 指标（CPU/Load/RAM/Swap/宿主机时长）、JVM 堆内存、Vault & LuckPerms 联动状态、`heatmap`（近 60 次实时负载矩阵 + 7×12 周活跃热力图）及 `auth` 角色信息 |
+| `GET` | `/api/v1/overview` | `viewer` | 完整概览：Paper 指标（TPS/MSPT/在线人数/世界区块实体/开服时长）、VPS 指标（CPU/Load/RAM/Swap/宿主机时长）、JVM 堆内存、Vault / LuckPerms / `banProvider` 联动状态、`heatmap`（近 60 次实时负载矩阵 + 7×12 周活跃热力图）及 `auth` 角色信息 |
 
-### 2.2 玩家管理
+### 2.2 玩家管理与封禁联动
 | 方法 | 路径 | 最低角色 | 说明 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/players` | `viewer` | 获取全部在线玩家详细信息以及当前封禁列表 |
-| `GET` | `/api/v1/players/lookup?query=<nameOrUuid>` | `viewer` | 查询指定在线或离线玩家详情 |
-| `POST` | `/api/v1/players/action` | `moderator`（`op`/`deop` 需 `admin`） | 执行玩家管理动作 |
+| `GET` | `/api/v1/players` | `viewer` | 获取全部在线玩家详细信息、当前封禁后端名称（`banProvider`）以及合并去重后的活跃封禁列表（支持 LiteBans / LibertyBans / AdvancedBan / 原版 Paper） |
+| `GET` | `/api/v1/players/lookup?query=<nameOrUuid>` | `viewer` | 查询指定在线或离线玩家详情（封禁态同步校验外置封禁插件与原版） |
+| `POST` | `/api/v1/players/action` | `moderator`（`op`/`deop` 需 `admin`） | 执行玩家管理动作（`ban` / `unban` / `kick` 自动路由至 LiteBans 等外置封禁插件或自定义命令模板） |
 
 `POST /api/v1/players/action` 请求体：
 ```json

@@ -26,6 +26,7 @@ class BridgeConfigTest {
         assertEquals("CHANGE_ME", cfg.getString("security.token"));
         assertTrue(cfg.getBoolean("tls.enabled"), "Built-in TLS must be enabled by default");
         assertEquals("auto", cfg.getString("tls.mode"));
+        assertEquals("auto", cfg.getString("bans.provider"));
         assertEquals(25580, cfg.getInt("server.port"));
     }
 

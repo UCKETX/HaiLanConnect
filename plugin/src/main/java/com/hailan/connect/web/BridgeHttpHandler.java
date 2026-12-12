@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.hailan.connect.config.BridgeConfig;
+import com.hailan.connect.service.BanService;
 import com.hailan.connect.service.ConsoleService;
 import com.hailan.connect.service.EconomyService;
 import com.hailan.connect.service.LuckPermsService;
@@ -28,6 +29,7 @@ public final class BridgeHttpHandler {
     private final PlayerService playerService;
     private final EconomyService economyService;
     private final LuckPermsService luckPermsService;
+    private final BanService banService;
 
     public BridgeHttpHandler(
             String pluginVersion,
@@ -38,6 +40,19 @@ public final class BridgeHttpHandler {
             EconomyService economyService,
             LuckPermsService luckPermsService
     ) {
+        this(pluginVersion, config, metricsService, consoleService, playerService, economyService, luckPermsService, null);
+    }
+
+    public BridgeHttpHandler(
+            String pluginVersion,
+            BridgeConfig config,
+            SystemMetricsService metricsService,
+            ConsoleService consoleService,
+            PlayerService playerService,
+            EconomyService economyService,
+            LuckPermsService luckPermsService,
+            BanService banService
+    ) {
         this.pluginVersion = pluginVersion;
         this.config = config;
         this.metricsService = metricsService;
@@ -45,6 +60,7 @@ public final class BridgeHttpHandler {
         this.playerService = playerService;
         this.economyService = economyService;
         this.luckPermsService = luckPermsService;
+        this.banService = banService;
     }
 
     public Gson getGson() {
@@ -83,7 +99,7 @@ public final class BridgeHttpHandler {
             // Overview (VPS + JVM + Server TPS/MSPT/Uptime + Integrations + Auth Role)
             if ("GET".equals(method) && "/api/v1/overview".equals(path)) {
                 Map<String, Object> overview = new LinkedHashMap<>(
-                        metricsService.buildOverview(config, economyService, luckPermsService)
+                        metricsService.buildOverview(config, economyService, luckPermsService, banService)
                 );
                 overview.put("auth", auth.toPublicAuthMap());
                 return ApiResponse.success(overview);

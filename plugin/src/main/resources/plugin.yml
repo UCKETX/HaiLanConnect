@@ -4,10 +4,15 @@ main: com.hailan.connect.HaiLanConnectPlugin
 api-version: '1.21'
 authors:
   - HaiLanConnect
-description: Paper 1.21 server management bridge for Economy (Vault), LuckPerms, Players, VPS Metrics, Heatmap, and Live Console.
+description: Paper 1.21 server management bridge for Economy (Vault), LuckPerms, Bans (LiteBans/LibertyBans/AdvancedBan/Vanilla), Players, VPS Metrics, Heatmap, and Live Console.
 softdepend:
   - Vault
   - LuckPerms
+  - LiteBans
+  - LibertyBans
+  - AdvancedBan
+  - CMI
+  - Essentials
 commands:
   hailan:
     description: Manage HaiLanConnect server connection and configuration

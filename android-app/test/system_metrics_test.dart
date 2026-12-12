@@ -54,6 +54,7 @@ void main() {
           'vaultAvailable': true,
           'economyProvider': 'EssentialsX',
           'luckPermsAvailable': true,
+          'banProvider': 'LiteBans',
         },
         'heatmap': {
           'weeklyRows': 7,
@@ -72,6 +73,7 @@ void main() {
       expect(overview.server.name, '海蓝生存服');
       expect(overview.vps.cpuCores, 8);
       expect(overview.integrations.vaultAvailable, isTrue);
+      expect(overview.integrations.banProvider, 'LiteBans');
       expect(overview.heatmap?.recent.length, 1);
       expect(overview.heatmap?.weekly.first.peakPlayers, 22);
     });
