@@ -190,6 +190,10 @@ jobs:
 
       - name: Verify APK Signature (V1 + V2 + V3)
         working-directory: android-app
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           APK="build/app/outputs/flutter-apk/HaiLanConnect-Android-release.apk"
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1)"
@@ -197,13 +201,33 @@ jobs:
             echo "::error::apksigner not found in Android SDK build-tools"
             exit 1
           fi
+          ZIPALIGN="$(dirname "${APKSIGNER}")/zipalign"
           echo "Using apksigner: ${APKSIGNER}"
-          OUT="$("${APKSIGNER}" verify --verbose --print-certs "${APK}")"
-          echo "${OUT}"
           if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            if ! jar tf "${APK}" | grep -Eq '^META-INF/.*\.(RSA|DSA|EC)$'; then
+              echo "V1 JAR signature absent after AGP packaging; aligning and signing V1+V2+V3 via apksigner..."
+              ("${ZIPALIGN}" -P 16 -f 4 "${APK}" "${APK}.aligned" || "${ZIPALIGN}" -p -f 4 "${APK}" "${APK}.aligned")
+              "${APKSIGNER}" sign \
+                --ks "${ANDROID_KEYSTORE_PATH}" \
+                --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+                --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+                --key-pass env:ANDROID_KEY_PASSWORD \
+                --v1-signing-enabled true \
+                --v2-signing-enabled true \
+                --v3-signing-enabled true \
+                --out "${APK}" \
+                "${APK}.aligned"
+              rm -f "${APK}.aligned"
+            fi
+            OUT="$("${APKSIGNER}" verify --min-sdk-version 21 --verbose --print-certs "${APK}")"
+            echo "${OUT}"
             echo "${OUT}" | grep -q "Verified using v1 scheme (JAR signing): true"
             echo "${OUT}" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
             echo "${OUT}" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            "${APKSIGNER}" verify "${APK}"
+            keytool -printcert -jarfile "${APK}"
+          else
+            "${APKSIGNER}" verify --verbose --print-certs "${APK}"
           fi
 
       - name: Upload Android APK Artifact
