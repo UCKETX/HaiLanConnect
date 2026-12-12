@@ -188,6 +188,24 @@ jobs:
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/HaiLanConnect-Android-release.apk
 
+      - name: Verify APK Signature (V1 + V2 + V3)
+        working-directory: android-app
+        run: |
+          APK="build/app/outputs/flutter-apk/HaiLanConnect-Android-release.apk"
+          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "${APKSIGNER}" ]; then
+            echo "::error::apksigner not found in Android SDK build-tools"
+            exit 1
+          fi
+          echo "Using apksigner: ${APKSIGNER}"
+          OUT="$("${APKSIGNER}" verify --verbose --print-certs "${APK}")"
+          echo "${OUT}"
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            echo "${OUT}" | grep -q "Verified using v1 scheme (JAR signing): true"
+            echo "${OUT}" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            echo "${OUT}" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+          fi
+
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
