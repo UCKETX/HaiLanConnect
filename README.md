@@ -63,7 +63,7 @@
 - **严防密钥泄露**：认证密钥**绝对不会**输出到控制台、日志或聊天栏；`ConsoleService` 自动脱敏所有已配置密钥；内置 IP 白名单与 60 秒 10 次失败 429 防爆破限流。
 
 ### 2. Paper 1.21 桥接插件 (`plugin/`)
-- **VPS 与服务端深度监控**：读取 Linux `/proc` 实时采集宿主机 **CPU 负载 / 核心数 / Load Average**、**物理内存 & Swap**、**VPS 运行时间**，同步监控 **MC 开服运行时长**、**JVM 堆内存**、**TPS (1m/5m/15m)**、**MSPT**、在线人数、世界 / 区块 / 实体数。
+- **VPS 与服务端深度监控**：跨平台实时采集宿主机 **CPU 负载 / 核心数 / Load Average**、**物理内存 & Swap** 与 **VPS 运行时间**（支持 Linux `/proc`、Windows CIM/WMIC 与 macOS `sysctl`），同步监控 **MC 开服运行时长**、**JVM 堆内存**、**TPS (1m/5m/15m)**、**MSPT**、在线人数、世界 / 区块 / 实体数。
 - **7 日活跃与实时负载热力图持久化**：即使没有手机连接也轻量采集 `7日 × 12时段` 周活跃矩阵，原子落盘至 `plugins/HaiLanConnect/heatmap-cache.json`，重启不丢数据。
 - **纯 Vault 经济管理**：直接通过 **Vault API** 对接 EssentialsX、XConomy、CMI 等经济插件，支持财富排行（10 秒缓存）、余额查询与增/扣/设余额。
 - **LuckPerms v5 权限组管理**：查看 / 创建 / 删除权限组（保护 `default` 组与防循环继承）、权重与前后缀编辑、权限节点、玩家主组与永久 / 限时继承组管理，自动推送多服同步更新。

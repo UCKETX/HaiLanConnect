@@ -82,4 +82,61 @@ class SystemMetricsServiceTest {
         List<Map<String, Object>> weekly = (List<Map<String, Object>>) heatmap.get("weekly");
         assertEquals(0, ((Number) weekly.get(0).get("samples")).intValue(), "Expired bucket must be discarded");
     }
+
+    @Test
+    void parsesPowerShellEpochMillisLine() {
+        assertEquals(1750000000123L, SystemMetricsService.parseEpochMillisLine("  \r\n1750000000123\r\n"));
+        assertEquals(1750000000000L, SystemMetricsService.parseEpochMillisLine("noise\n1750000000000\n"));
+        assertEquals(-1L, SystemMetricsService.parseEpochMillisLine(""));
+        assertEquals(-1L, SystemMetricsService.parseEpochMillisLine("not-a-number"));
+        assertEquals(-1L, SystemMetricsService.parseEpochMillisLine("12345"));
+    }
+
+    @Test
+    void parsesWindowsWmicDmtfBootTimeAcrossTimezones() {
+        // 2025-06-15 08:30:12.500 +08:00 == 2025-06-15T00:30:12.500Z == 1749947412500
+        long utcPlus8 = SystemMetricsService.parseWmicBootTimeToEpochMs(
+                "\r\nLastBootUpTime=20250615083012.500000+480\r\n\r\n"
+        );
+        assertEquals(1749947412500L, utcPlus8);
+
+        // 2025-06-15 00:30:12.250 -05:00 == 2025-06-15T05:30:12.250Z == 1749965412250
+        long utcMinus5 = SystemMetricsService.parseWmicBootTimeToEpochMs(
+                "LastBootUpTime=20250615003012.250000-300"
+        );
+        assertEquals(1749965412250L, utcMinus5);
+
+        // Wildcard fractional seconds should gracefully default to 0ms
+        long wildcardFrac = SystemMetricsService.parseWmicBootTimeToEpochMs(
+                "LastBootUpTime=20250615003012.******+000"
+        );
+        assertEquals(1749947412000L, wildcardFrac);
+
+        assertEquals(-1L, SystemMetricsService.parseWmicBootTimeToEpochMs("LastBootUpTime=invalid"));
+        assertEquals(-1L, SystemMetricsService.parseWmicBootTimeToEpochMs(null));
+    }
+
+    @Test
+    void parsesMacOsSysctlBootTime() {
+        long bootMs = SystemMetricsService.parseMacOsBootTimeToEpochMs(
+                "{ sec = 1749947412, usec = 123456 } Sun Jun 15 08:30:12 2025"
+        );
+        assertEquals(1749947412000L, bootMs);
+        assertEquals(-1L, SystemMetricsService.parseMacOsBootTimeToEpochMs("unexpected"));
+    }
+
+    @Test
+    void reportsPositiveHostUptimeOnCurrentOs() throws Exception {
+        SystemMetricsService service = new SystemMetricsService();
+        long uptimeMs = -1L;
+        long deadline = System.currentTimeMillis() + 5000L;
+        while (System.currentTimeMillis() < deadline) {
+            uptimeMs = service.readVpsUptimeMs();
+            if (uptimeMs > 0L) {
+                break;
+            }
+            Thread.sleep(50L);
+        }
+        assertTrue(uptimeMs > 0L, "Host VPS uptime should be detected on Linux, Windows, and macOS");
+    }
 }

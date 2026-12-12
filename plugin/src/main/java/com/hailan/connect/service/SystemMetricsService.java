@@ -10,7 +10,9 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
 import java.lang.management.OperatingSystemMXBean;
@@ -21,14 +23,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class SystemMetricsService {
 
@@ -41,6 +50,15 @@ public final class SystemMetricsService {
     private static final int WEEKLY_COLS = 12;
     private static final long HEATMAP_PERSIST_INTERVAL_MS = 5L * 60L * 1000L;
     private static final long BUCKET_TTL_MS = 6L * 24L * 3600L * 1000L;
+    private static final long MIN_VALID_BOOT_EPOCH_MS = 946_684_800_000L; // 2000-01-01T00:00:00Z
+    private static final long BOOT_PROBE_RETRY_INTERVAL_MS = 60_000L;
+    private static final long BOOT_PROBE_REFRESH_INTERVAL_MS = 30L * 60_000L;
+    private static final long HOST_PROBE_TIMEOUT_SECONDS = 5L;
+    private static final int MAX_PROBE_OUTPUT_BYTES = 8192;
+    private static final Pattern WMIC_BOOT_PATTERN = Pattern.compile(
+            "(?i)LastBootUpTime\\s*=\\s*(\\d{4})(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})\\.(\\d{1,6}|\\*{1,6})([+-])(\\d{3})"
+    );
+    private static final Pattern MACOS_BOOT_PATTERN = Pattern.compile("sec\\s*=\\s*(\\d+)");
     private static final Gson GSON = new Gson();
 
     private final Object cpuLock = new Object();
@@ -48,6 +66,10 @@ public final class SystemMetricsService {
     private long prevIdleCpuTicks = -1L;
     private long lastCpuSampleEpochMs = 0L;
     private volatile double lastSystemCpuPercent = 0.0;
+
+    private volatile long hostBootEpochMs = -1L;
+    private volatile long lastBootProbeAttemptMs = 0L;
+    private final AtomicBoolean hostBootProbeInFlight = new AtomicBoolean(false);
 
     private final Object heatmapLock = new Object();
     private final Object persistLock = new Object();
@@ -78,6 +100,8 @@ public final class SystemMetricsService {
         loadHeatmapCache();
         // Prime /proc/stat baseline without recording a bogus 0%-CPU boot heatmap point
         sampleSystemCpuPercent();
+        // Resolve Windows/macOS host boot timestamp asynchronously off the Paper main thread
+        triggerHostBootTimeProbeAsync();
     }
 
     /**
@@ -85,6 +109,7 @@ public final class SystemMetricsService {
      * even when no Android client is actively connected.
      */
     public void sampleAsyncSystemMetrics() {
+        triggerHostBootTimeProbeAsync();
         double cpu = sampleSystemCpuPercent();
         MemInfo mem = readMemoryInfo(ManagementFactory.getOperatingSystemMXBean());
         double ramPct = mem.totalBytes > 0
@@ -577,7 +602,7 @@ public final class SystemMetricsService {
         return new MemInfo(0L, 0L, 0L, 0L, 0L);
     }
 
-    private long readVpsUptimeMs() {
+    long readVpsUptimeMs() {
         if (Files.isReadable(PROC_UPTIME)) {
             try {
                 String content = Files.readString(PROC_UPTIME).trim();
@@ -592,7 +617,235 @@ public final class SystemMetricsService {
                 // Fallback below
             }
         }
+        long bootMs = this.hostBootEpochMs;
+        if (bootMs > 0L) {
+            long now = System.currentTimeMillis();
+            return now >= bootMs ? (now - bootMs) : 0L;
+        }
+        triggerHostBootTimeProbeAsync();
         return -1L;
+    }
+
+    private void triggerHostBootTimeProbeAsync() {
+        if (Files.isReadable(PROC_UPTIME)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long lastAttempt = this.lastBootProbeAttemptMs;
+        long bootMs = this.hostBootEpochMs;
+        if (bootMs > 0L) {
+            if (lastAttempt > 0L && (now - lastAttempt) < BOOT_PROBE_REFRESH_INTERVAL_MS) {
+                return;
+            }
+        } else if (lastAttempt > 0L && (now - lastAttempt) < BOOT_PROBE_RETRY_INTERVAL_MS) {
+            return;
+        }
+        if (!hostBootProbeInFlight.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            Thread.ofVirtual().name("hailan-host-uptime-probe").start(() -> {
+                try {
+                    long probed = probeHostBootEpochMs();
+                    if (isPlausibleBootEpochMs(probed)) {
+                        this.hostBootEpochMs = probed;
+                    }
+                } finally {
+                    this.lastBootProbeAttemptMs = System.currentTimeMillis();
+                    hostBootProbeInFlight.set(false);
+                }
+            });
+        } catch (Throwable t) {
+            hostBootProbeInFlight.set(false);
+        }
+    }
+
+    static long probeHostBootEpochMs() {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (os.contains("win")) {
+            return probeWindowsBootEpochMs();
+        }
+        if (os.contains("mac")) {
+            return probeMacOsBootEpochMs();
+        }
+        return -1L;
+    }
+
+    private static long probeWindowsBootEpochMs() {
+        String psExe = resolveWindowsExecutable("System32\\WindowsPowerShell\\v1.0\\powershell.exe", "powershell");
+        // 1. Primary: CIM Win32_OperatingSystem.LastBootUpTime (locale-independent, works on Win 10/11 & Server 2016+)
+        String cimOut = runProbeCommand(List.of(
+                psExe, "-NoProfile", "-NonInteractive", "-Command",
+                "$t=(Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime; if($t){[DateTimeOffset]::new($t).ToUnixTimeMilliseconds()}"
+        ), HOST_PROBE_TIMEOUT_SECONDS);
+        long bootMs = parseEpochMillisLine(cimOut);
+        if (isPlausibleBootEpochMs(bootMs)) {
+            return bootMs;
+        }
+
+        // 2. Fallback 1: WMIC DMTF timestamp (works when PowerShell is restricted; deprecated on Win 11 24H2+)
+        String wmicExe = resolveWindowsExecutable("System32\\wbem\\WMIC.exe", "wmic");
+        String wmicOut = runProbeCommand(List.of(
+                wmicExe, "os", "get", "LastBootUpTime", "/value"
+        ), HOST_PROBE_TIMEOUT_SECONDS);
+        bootMs = parseWmicBootTimeToEpochMs(wmicOut);
+        if (isPlausibleBootEpochMs(bootMs)) {
+            return bootMs;
+        }
+
+        // 3. Fallback 2: NT System kernel process (PID 4) start time (works if WMI service is disabled/broken)
+        String pid4Out = runProbeCommand(List.of(
+                psExe, "-NoProfile", "-NonInteractive", "-Command",
+                "$t=(Get-Process -Id 4 -ErrorAction Stop).StartTime; if($t){[DateTimeOffset]::new($t).ToUnixTimeMilliseconds()}"
+        ), HOST_PROBE_TIMEOUT_SECONDS);
+        bootMs = parseEpochMillisLine(pid4Out);
+        return isPlausibleBootEpochMs(bootMs) ? bootMs : -1L;
+    }
+
+    private static long probeMacOsBootEpochMs() {
+        String sysctlOut = runProbeCommand(List.of("sysctl", "-n", "kern.boottime"), HOST_PROBE_TIMEOUT_SECONDS);
+        long bootMs = parseMacOsBootTimeToEpochMs(sysctlOut);
+        return isPlausibleBootEpochMs(bootMs) ? bootMs : -1L;
+    }
+
+    static long parseEpochMillisLine(String output) {
+        if (output == null || output.isBlank()) {
+            return -1L;
+        }
+        for (String rawLine : output.split("\\R")) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            try {
+                long epochMs = Long.parseLong(line);
+                if (epochMs >= MIN_VALID_BOOT_EPOCH_MS) {
+                    return epochMs;
+                }
+            } catch (NumberFormatException ignored) {
+                // Continue scanning remaining lines
+            }
+        }
+        return -1L;
+    }
+
+    static long parseWmicBootTimeToEpochMs(String output) {
+        if (output == null || output.isBlank()) {
+            return -1L;
+        }
+        Matcher matcher = WMIC_BOOT_PATTERN.matcher(output);
+        if (!matcher.find()) {
+            return -1L;
+        }
+        try {
+            int year = Integer.parseInt(matcher.group(1));
+            int month = Integer.parseInt(matcher.group(2));
+            int day = Integer.parseInt(matcher.group(3));
+            int hour = Integer.parseInt(matcher.group(4));
+            int minute = Integer.parseInt(matcher.group(5));
+            int second = Integer.parseInt(matcher.group(6));
+            String fracRaw = matcher.group(7);
+            int nanos = 0;
+            if (fracRaw != null && !fracRaw.contains("*")) {
+                String microsPadded = (fracRaw + "000000").substring(0, 6);
+                nanos = Integer.parseInt(microsPadded) * 1_000;
+            }
+            int sign = "-".equals(matcher.group(8)) ? -1 : 1;
+            int offsetMinutes = Integer.parseInt(matcher.group(9));
+            ZoneOffset offset = ZoneOffset.ofTotalSeconds(sign * offsetMinutes * 60);
+            long epochMs = OffsetDateTime.of(year, month, day, hour, minute, second, nanos, offset)
+                    .toInstant()
+                    .toEpochMilli();
+            return epochMs >= MIN_VALID_BOOT_EPOCH_MS ? epochMs : -1L;
+        } catch (RuntimeException ignored) {
+            return -1L;
+        }
+    }
+
+    static long parseMacOsBootTimeToEpochMs(String output) {
+        if (output == null || output.isBlank()) {
+            return -1L;
+        }
+        Matcher matcher = MACOS_BOOT_PATTERN.matcher(output);
+        if (!matcher.find()) {
+            return -1L;
+        }
+        try {
+            long bootSeconds = Long.parseLong(matcher.group(1));
+            long epochMs = bootSeconds * 1000L;
+            return epochMs >= MIN_VALID_BOOT_EPOCH_MS ? epochMs : -1L;
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
+    }
+
+    private static boolean isPlausibleBootEpochMs(long epochMs) {
+        return epochMs >= MIN_VALID_BOOT_EPOCH_MS && epochMs <= System.currentTimeMillis() + 60_000L;
+    }
+
+    private static String resolveWindowsExecutable(String relativeSystemRootPath, String fallbackCommand) {
+        String systemRoot = System.getenv("SystemRoot");
+        if (systemRoot != null && !systemRoot.isBlank()) {
+            Path candidate = Path.of(systemRoot, relativeSystemRootPath);
+            if (Files.isRegularFile(candidate)) {
+                return candidate.toString();
+            }
+        }
+        return fallbackCommand;
+    }
+
+    private static String runProbeCommand(List<String> command, long timeoutSeconds) {
+        Process process = null;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(command);
+            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+            process = pb.start();
+            try {
+                process.getOutputStream().close();
+            } catch (IOException ignored) {
+                // Best effort
+            }
+            final Process proc = process;
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            Thread reader = Thread.ofVirtual().start(() -> {
+                try (InputStream in = proc.getInputStream()) {
+                    byte[] buf = new byte[1024];
+                    int total = 0;
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        int remaining = MAX_PROBE_OUTPUT_BYTES - total;
+                        if (remaining > 0) {
+                            int len = Math.min(n, remaining);
+                            baos.write(buf, 0, len);
+                            total += len;
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // Stream closed on exit or timeout
+                }
+            });
+            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                return null;
+            }
+            reader.join(1000L);
+            if (process.exitValue() != 0) {
+                return null;
+            }
+            return baos.toString(StandardCharsets.UTF_8);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            if (process != null) {
+                process.destroyForcibly();
+            }
+            return null;
+        } catch (Throwable ignored) {
+            if (process != null) {
+                process.destroyForcibly();
+            }
+            return null;
+        }
     }
 
     private static long parseProcKb(String line) {
