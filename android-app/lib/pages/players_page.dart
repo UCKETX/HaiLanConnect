@@ -1062,8 +1062,9 @@ class _PlayersPageState extends State<PlayersPage> {
                   ),
                   FlSwitch(
                     value: wl.enabled,
-                    enabled: canMod && !_whitelistBusy,
-                    onChanged: (v) => _updateWhitelistSettings(enabled: v),
+                    onChanged: (canMod && !_whitelistBusy)
+                        ? (v) => _updateWhitelistSettings(enabled: v)
+                        : null,
                   ),
                 ],
               ),
@@ -1096,8 +1097,9 @@ class _PlayersPageState extends State<PlayersPage> {
                   const SizedBox(width: 10),
                   FlSwitch(
                     value: wl.enforced,
-                    enabled: canMod && !_whitelistBusy,
-                    onChanged: (v) => _updateWhitelistSettings(enforced: v),
+                    onChanged: (canMod && !_whitelistBusy)
+                        ? (v) => _updateWhitelistSettings(enforced: v)
+                        : null,
                   ),
                 ],
               ),

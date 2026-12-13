@@ -912,8 +912,9 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                                             if (canModLp) ...[
                                               FlSwitch(
                                                 value: p.value,
-                                                enabled: !_busy,
-                                                onChanged: (next) async {
+                                                onChanged: _busy
+                                                    ? null
+                                                    : (next) async {
                                                   await _runBusy(() async {
                                                     final updated = await widget.controller.apiClient!
                                                         .modifyLuckPermsUser(

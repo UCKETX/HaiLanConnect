@@ -446,8 +446,9 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
                                       if (canMod) ...[
                                         FlSwitch(
                                           value: filtered[i].value,
-                                          enabled: !_busy,
-                                          onChanged: (next) => _togglePerm(filtered[i], next),
+                                          onChanged: _busy
+                                              ? null
+                                              : (next) => _togglePerm(filtered[i], next),
                                         ),
                                         const SizedBox(width: 4),
                                         IconButton(
