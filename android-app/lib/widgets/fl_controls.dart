@@ -45,6 +45,7 @@ class _FlSegmentedControlState<T> extends State<FlSegmentedControl<T>>
   late final SpringDriver _pos;
   late final SpringDriver _lift;
   bool _dragging = false;
+  double? _lastDragRawPos;
   int _lastIdx = 0;
 
   int get _selectedIndex {
@@ -115,6 +116,7 @@ class _FlSegmentedControlState<T> extends State<FlSegmentedControl<T>>
           onHorizontalDragUpdate: (d) {
             final maxIdx = (count - 1).toDouble();
             final raw = (d.localPosition.dx - 4.0 - segW / 2) / segW;
+            _lastDragRawPos = raw.clamp(0.0, maxIdx);
             final bounded = raw < 0
                 ? rubberBand(raw, 0.16)
                 : (raw > maxIdx ? maxIdx + rubberBand(raw - maxIdx, 0.16) : raw);
@@ -129,11 +131,16 @@ class _FlSegmentedControlState<T> extends State<FlSegmentedControl<T>>
             _dragging = false;
             _lift.springTo(0.0, _liftSpring);
             final vx = d.velocity.pixelsPerSecond.dx / math.max(segW, 1.0);
-            final projected = (_pos.value + vx * 0.08).round().clamp(0, count - 1);
+            final basePos = _lastDragRawPos ?? _pos.value;
+            _lastDragRawPos = null;
+            final projected = (basePos + (vx.abs() > 1.2 ? vx * 0.08 : 0.0))
+                .round()
+                .clamp(0, count - 1);
             _selectIndex(projected);
           },
           onHorizontalDragCancel: () {
             _dragging = false;
+            _lastDragRawPos = null;
             _lift.springTo(0.0, _liftSpring);
             _pos.springTo(_selectedIndex.toDouble(), _slideSpring);
           },

@@ -98,9 +98,13 @@ class _FlNavigationDockState extends State<FlNavigationDock>
   late final SpringDriver _jelly;
   late final SpringDriver _overdrag;
 
+  static const double _tapSlop = 10.0;
+
   VelocityTracker? _velocityTracker;
   int? _activePointer;
+  Offset? _downLocalPosition;
   bool _dragging = false;
+  bool _movedBeyondTapSlop = false;
   int _lastHapticIndex = 0;
   double _innerWidth = 320;
   double _lastVelocity = 0;
@@ -143,10 +147,19 @@ class _FlNavigationDockState extends State<FlNavigationDock>
     return ((localDx - 4.0 - cell / 2) / cell);
   }
 
+  int _dxToSlotIndex(double localDx) {
+    final count = widget.destinations.length;
+    if (count <= 1 || _innerWidth <= 0) return 0;
+    final cell = _innerWidth / count;
+    return ((localDx - 4.0) / cell).floor().clamp(0, count - 1);
+  }
+
   void _onPointerDown(PointerDownEvent event) {
     if (_activePointer != null) return;
     _activePointer = event.pointer;
+    _downLocalPosition = event.localPosition;
     _dragging = true;
+    _movedBeyondTapSlop = false;
     _velocityTracker = VelocityTracker.withKind(event.kind)
       ..addPosition(event.timeStamp, event.localPosition);
     _lift.springTo(1.0, _liftSpring);
@@ -160,6 +173,11 @@ class _FlNavigationDockState extends State<FlNavigationDock>
   void _onPointerMove(PointerMoveEvent event) {
     if (!_dragging || event.pointer != _activePointer) return;
     _velocityTracker?.addPosition(event.timeStamp, event.localPosition);
+    if (!_movedBeyondTapSlop &&
+        _downLocalPosition != null &&
+        (event.localPosition - _downLocalPosition!).distance > _tapSlop) {
+      _movedBeyondTapSlop = true;
+    }
     final count = widget.destinations.length;
     final maxIdx = (count - 1).toDouble();
     final raw = _dxToIndexPos(event.localPosition.dx);
@@ -175,7 +193,7 @@ class _FlNavigationDockState extends State<FlNavigationDock>
       _pos.springTo(raw, _followSpring);
     }
 
-    final hovered = raw.round().clamp(0, count - 1);
+    final hovered = _dxToSlotIndex(event.localPosition.dx);
     if (hovered != _lastHapticIndex) {
       _lastHapticIndex = hovered;
       HapticFeedback.selectionClick();
@@ -184,18 +202,32 @@ class _FlNavigationDockState extends State<FlNavigationDock>
 
   void _onPointerUp(PointerUpEvent event) {
     if (!_dragging || event.pointer != _activePointer) return;
+    final wasDrag = _movedBeyondTapSlop;
     _activePointer = null;
+    _downLocalPosition = null;
     _dragging = false;
+    _movedBeyondTapSlop = false;
     final count = widget.destinations.length;
     final cell = math.max(_innerWidth / count, 1.0);
     final vx = _velocityTracker?.getVelocity().pixelsPerSecond.dx ?? 0.0;
     _velocityTracker = null;
 
-    // Velocity-projected fling target (100ms projection with clamped normalized velocity)
-    final normVx = (vx / cell).clamp(-8.0, 8.0);
-    final projected = _pos.value + normVx * 0.10;
-    final targetIdx = projected.round().clamp(0, count - 1);
+    final double normVx;
+    final int targetIdx;
+    if (!wasDrag) {
+      // Tap: resolve directly from release coordinate instead of lagging spring _pos.value
+      normVx = 0.0;
+      targetIdx = _dxToSlotIndex(event.localPosition.dx);
+    } else {
+      // Drag / flick: project from the pointer's actual index position rather than lagging _pos.value
+      normVx = (vx / cell).clamp(-8.0, 8.0);
+      final fingerPos = _dxToIndexPos(event.localPosition.dx)
+          .clamp(0.0, (count - 1).toDouble());
+      final projected = fingerPos + (normVx.abs() > 1.2 ? normVx * 0.08 : 0.0);
+      targetIdx = projected.round().clamp(0, count - 1);
+    }
 
+    _lastHapticIndex = targetIdx;
     _lift.springTo(0.0, _settleSpring);
     _overdrag.springTo(0.0, _settleSpring);
     _jelly.springTo(0.0, _jellySpring);
@@ -210,7 +242,9 @@ class _FlNavigationDockState extends State<FlNavigationDock>
   void _onPointerCancel(PointerCancelEvent event) {
     if (!_dragging || event.pointer != _activePointer) return;
     _activePointer = null;
+    _downLocalPosition = null;
     _dragging = false;
+    _movedBeyondTapSlop = false;
     _velocityTracker = null;
     _lift.springTo(0.0, _settleSpring);
     _overdrag.springTo(0.0, _settleSpring);
