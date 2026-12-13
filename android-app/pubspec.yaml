@@ -1,7 +1,7 @@
 name: hailan_connect
 description: FlClash-styled Liquid Glass Material 3 Android console & monitoring client for Paper Minecraft servers (HaiLanConnect).
 publish_to: 'none'
-version: 1.0.1+4
+version: 1.0.2+5
 
 environment:
   sdk: '>=3.8.0 <4.0.0'
