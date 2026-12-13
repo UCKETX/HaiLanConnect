@@ -526,6 +526,71 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
     );
   }
 
+  Future<void> _promptUnbanDialog() async {
+    final reasonCtrl = TextEditingController(text: '管理员解封');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('解封玩家 - ${_player.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: reasonCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '解封理由',
+                hintText: 'LiteBans 等插件开启理由校验时必填',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: ['管理员解封', '申诉通过', '误封解除'].map((preset) {
+                return ActionChip(
+                  label: Text(preset),
+                  onPressed: () => reasonCtrl.text = preset,
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认解封')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final reason = reasonCtrl.text.trim().isEmpty ? '管理员解封' : reasonCtrl.text.trim();
+    await _execPlayerAction(action: 'unban', reason: reason);
+  }
+
+  bool get _isPlayerWhitelisted {
+    final wl = widget.controller.whitelistOverview;
+    if (wl == null) return false;
+    return wl.players.any(
+      (e) =>
+          (e.uuid.isNotEmpty && e.uuid.toLowerCase() == _player.uuid.toLowerCase()) ||
+          e.name.toLowerCase() == _player.name.toLowerCase(),
+    );
+  }
+
+  Future<void> _togglePlayerWhitelist() async {
+    final wasIn = _isPlayerWhitelisted;
+    await _runBusy(() async {
+      final api = widget.controller.apiClient!;
+      final target = _player.uuid.isNotEmpty ? _player.uuid : _player.name;
+      final updated = wasIn
+          ? await api.removeWhitelistPlayer(target)
+          : await api.addWhitelistPlayer(target);
+      widget.controller.applyWhitelistOverview(updated);
+      _snack(wasIn ? '已将 ${_player.name} 移出白名单' : '已将 ${_player.name} 加入白名单');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -813,34 +878,92 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                                   ],
                                 ),
                                 if (_lpUser!.permissions.isNotEmpty)
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: _lpUser!.permissions.take(24).map((p) {
-                                      return InputChip(
-                                        label: Text(
-                                          '${p.value ? "" : "-"}${p.key}',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontFamily: 'monospace',
-                                          ),
+                                  Column(
+                                    children: _lpUser!.permissions.take(40).map((p) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 6),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    p.key,
+                                                    style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontFamily: 'monospace',
+                                                      fontWeight: FontWeight.w600,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    p.value ? '允许 (true)' : '拒绝 (false)',
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: p.value
+                                                          ? context.flStatus.ok
+                                                          : scheme.error,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (canModLp) ...[
+                                              FlSwitch(
+                                                value: p.value,
+                                                enabled: !_busy,
+                                                onChanged: (next) async {
+                                                  await _runBusy(() async {
+                                                    final updated = await widget.controller.apiClient!
+                                                        .modifyLuckPermsUser(
+                                                      player: _player.uuid.isNotEmpty
+                                                          ? _player.uuid
+                                                          : _player.name,
+                                                      action: 'set_perm',
+                                                      target: p.key,
+                                                      value: next,
+                                                    );
+                                                    if (mounted) setState(() => _lpUser = updated);
+                                                    _snack('${p.key} 已设为 ${next ? "true" : "false"}');
+                                                  });
+                                                },
+                                              ),
+                                              IconButton(
+                                                tooltip: '移除权限节点',
+                                                visualDensity: VisualDensity.compact,
+                                                icon: Icon(
+                                                  Icons.delete_outline_rounded,
+                                                  size: 18,
+                                                  color: scheme.onSurfaceVariant,
+                                                ),
+                                                onPressed: _busy
+                                                    ? null
+                                                    : () async {
+                                                        await _runBusy(() async {
+                                                          final updated = await widget.controller
+                                                              .apiClient!
+                                                              .modifyLuckPermsUser(
+                                                            player: _player.uuid.isNotEmpty
+                                                                ? _player.uuid
+                                                                : _player.name,
+                                                            action: 'remove_perm',
+                                                            target: p.key,
+                                                          );
+                                                          if (mounted) {
+                                                            setState(() => _lpUser = updated);
+                                                          }
+                                                          _snack('已移除权限 ${p.key}');
+                                                        });
+                                                      },
+                                              ),
+                                            ] else
+                                              FlStatusPill(
+                                                label: p.value ? 'true' : 'false',
+                                                tone: p.value ? FlPillTone.ok : FlPillTone.error,
+                                              ),
+                                          ],
                                         ),
-                                        onDeleted: !canModLp
-                                            ? null
-                                            : () async {
-                                                await _runBusy(() async {
-                                                  final updated = await widget.controller.apiClient!
-                                                      .modifyLuckPermsUser(
-                                                    player: _player.uuid.isNotEmpty
-                                                        ? _player.uuid
-                                                        : _player.name,
-                                                    action: 'remove_perm',
-                                                    target: p.key,
-                                                  );
-                                                  if (mounted) setState(() => _lpUser = updated);
-                                                  _snack('已移除权限 ${p.key}');
-                                                });
-                                              },
                                       );
                                     }).toList(),
                                   ),
@@ -919,6 +1042,22 @@ class _PlayerDetailSheetState extends State<PlayerDetailSheet> {
                               action: 'kick',
                               isReasonField: true,
                             ),
+                          ),
+                        ActionChip(
+                          avatar: Icon(
+                            _isPlayerWhitelisted
+                                ? Icons.verified_user_rounded
+                                : Icons.person_add_alt_1_outlined,
+                            size: 17,
+                          ),
+                          label: Text(_isPlayerWhitelisted ? '移出白名单' : '加入白名单'),
+                          onPressed: _togglePlayerWhitelist,
+                        ),
+                        if (_player.banned)
+                          ActionChip(
+                            avatar: Icon(Icons.lock_open_rounded, size: 17, color: context.flStatus.ok),
+                            label: Text('解封', style: TextStyle(color: context.flStatus.ok)),
+                            onPressed: _promptUnbanDialog,
                           ),
                         ActionChip(
                           avatar: Icon(Icons.block, size: 17, color: scheme.error),

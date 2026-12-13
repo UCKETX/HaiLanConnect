@@ -23,10 +23,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 public final class PlayerService {
+
+    private static final Pattern SAFE_WHITELIST_TOKEN = Pattern.compile("^[A-Za-z0-9_.\\-]{1,36}$");
 
     private final JavaPlugin plugin;
     private final EconomyService economyService;
@@ -181,7 +185,7 @@ public final class PlayerService {
         }
 
         if ("unban".equals(action) || "pardon".equals(action)) {
-            String message = banService.unbanPlayer(targetQuery, auditLog);
+            String message = banService.unbanPlayer(targetQuery, reason, auditLog);
             Map<String, Object> res = new LinkedHashMap<>();
             res.put("action", "unban");
             res.put("target", targetQuery != null ? targetQuery.trim() : "");
@@ -386,6 +390,189 @@ public final class PlayerService {
             }
         }
         return list;
+    }
+
+    // =========================================================================
+    // Server Whitelist Management
+    // =========================================================================
+
+    public Map<String, Object> getWhitelistOverview() throws Exception {
+        return Bukkit.getScheduler().callSyncMethod(plugin, this::buildWhitelistPayload)
+                .get(10, TimeUnit.SECONDS);
+    }
+
+    public Map<String, Object> updateWhitelistSettings(
+            Boolean enabled,
+            Boolean enforced,
+            boolean auditLog
+    ) throws Exception {
+        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+            if (enabled != null) {
+                Bukkit.setWhitelist(enabled);
+            }
+            if (enforced != null) {
+                setWhitelistEnforcedSafe(enforced);
+            }
+            Bukkit.reloadWhitelist();
+            if (auditLog) {
+                plugin.getLogger().info("[App Whitelist] 更新白名单设置: enabled="
+                        + Bukkit.hasWhitelist() + ", enforced=" + isWhitelistEnforcedSafe());
+            }
+            return buildWhitelistPayload();
+        }).get(10, TimeUnit.SECONDS);
+    }
+
+    public Map<String, Object> addWhitelistPlayer(String rawPlayer, boolean auditLog) throws Exception {
+        String token = sanitizeWhitelistToken(rawPlayer);
+        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+            UUID parsedUuid = parseUuidOrNull(token);
+            String resolvedName = token;
+            if (parsedUuid != null) {
+                OfflinePlayer target = Bukkit.getOfflinePlayer(parsedUuid);
+                target.setWhitelisted(true);
+                Bukkit.reloadWhitelist();
+                if (target.getName() != null && !target.getName().isBlank()) {
+                    resolvedName = target.getName();
+                }
+            } else {
+                Player online = Bukkit.getPlayerExact(token);
+                if (online != null) {
+                    online.setWhitelisted(true);
+                    Bukkit.reloadWhitelist();
+                    resolvedName = online.getName();
+                } else {
+                    OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(token);
+                    if (cached != null) {
+                        cached.setWhitelisted(true);
+                        Bukkit.reloadWhitelist();
+                        if (cached.getName() != null && !cached.getName().isBlank()) {
+                            resolvedName = cached.getName();
+                        }
+                    } else {
+                        // Dispatch vanilla/Paper whitelist command first so online-mode / Velocity profiles resolve real UUIDs
+                        boolean dispatched = Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:whitelist add " + token);
+                        if (!dispatched) {
+                            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "whitelist add " + token);
+                        }
+                        if (!isNameWhitelisted(token)) {
+                            if (!Bukkit.getOnlineMode()) {
+                                OfflinePlayer offline = Bukkit.getOfflinePlayer(token);
+                                offline.setWhitelisted(true);
+                                Bukkit.reloadWhitelist();
+                            } else {
+                                throw new IllegalArgumentException("添加白名单失败：未找到正版账号 " + token + "（请确认玩家名拼写或改用 UUID）");
+                            }
+                        }
+                    }
+                }
+            }
+            if (auditLog) {
+                plugin.getLogger().info("[App Whitelist] 已将玩家加入白名单: " + resolvedName);
+            }
+            Map<String, Object> payload = buildWhitelistPayload();
+            payload.put("added", resolvedName);
+            return payload;
+        }).get(10, TimeUnit.SECONDS);
+    }
+
+    public Map<String, Object> removeWhitelistPlayer(String rawPlayer, boolean auditLog) throws Exception {
+        String token = sanitizeWhitelistToken(rawPlayer);
+        return Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+            UUID parsedUuid = parseUuidOrNull(token);
+            OfflinePlayer matched = null;
+            for (OfflinePlayer p : Bukkit.getWhitelistedPlayers()) {
+                if (parsedUuid != null && parsedUuid.equals(p.getUniqueId())) {
+                    matched = p;
+                    break;
+                }
+                if (p.getName() != null && p.getName().equalsIgnoreCase(token)) {
+                    matched = p;
+                    break;
+                }
+            }
+            if (matched == null) {
+                throw new IllegalArgumentException("白名单中未找到该玩家: " + token);
+            }
+            String displayName = matched.getName() != null ? matched.getName() : matched.getUniqueId().toString();
+            matched.setWhitelisted(false);
+            Bukkit.reloadWhitelist();
+            if (auditLog) {
+                plugin.getLogger().info("[App Whitelist] 已将玩家移出白名单: " + displayName);
+            }
+            Map<String, Object> payload = buildWhitelistPayload();
+            payload.put("removed", displayName);
+            return payload;
+        }).get(10, TimeUnit.SECONDS);
+    }
+
+    private Map<String, Object> buildWhitelistPayload() {
+        Set<OfflinePlayer> whitelisted = Bukkit.getWhitelistedPlayers();
+        List<Map<String, Object>> entries = new ArrayList<>(whitelisted.size());
+        for (OfflinePlayer p : whitelisted) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            String uuidStr = p.getUniqueId().toString();
+            String name = (p.getName() != null && !p.getName().isBlank()) ? p.getName() : uuidStr;
+            item.put("uuid", uuidStr);
+            item.put("name", name);
+            item.put("online", p.isOnline());
+            item.put("op", p.isOp());
+            item.put("lastSeen", p.getLastSeen());
+            entries.add(item);
+        }
+        entries.sort(Comparator
+                .comparing((Map<String, Object> m) -> !Boolean.TRUE.equals(m.get("online")))
+                .thenComparing(m -> String.valueOf(m.get("name")).toLowerCase(Locale.ROOT)));
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("enabled", Bukkit.hasWhitelist());
+        res.put("enforced", isWhitelistEnforcedSafe());
+        res.put("count", entries.size());
+        res.put("players", entries);
+        return res;
+    }
+
+    private static boolean isNameWhitelisted(String name) {
+        for (OfflinePlayer p : Bukkit.getWhitelistedPlayers()) {
+            if (p.getName() != null && p.getName().equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isWhitelistEnforcedSafe() {
+        try {
+            return Bukkit.isWhitelistEnforced();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void setWhitelistEnforcedSafe(boolean enforced) {
+        try {
+            Bukkit.setWhitelistEnforced(enforced);
+        } catch (Throwable ignored) {
+            // Older forks without enforce-whitelist API ignore gracefully
+        }
+    }
+
+    static String sanitizeWhitelistToken(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("玩家名称或 UUID 不能为空");
+        }
+        String trimmed = raw.trim();
+        if (!SAFE_WHITELIST_TOKEN.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("非法的玩家名称或 UUID（禁止包含空格或特殊字符）: " + trimmed);
+        }
+        return trimmed;
+    }
+
+    private static UUID parseUuidOrNull(String value) {
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     /**

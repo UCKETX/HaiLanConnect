@@ -12,6 +12,7 @@ import net.luckperms.api.model.user.User;
 import net.luckperms.api.model.user.UserManager;
 import net.luckperms.api.node.NodeBuilderRegistry;
 import net.luckperms.api.node.types.InheritanceNode;
+import net.luckperms.api.node.types.PermissionNode;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -114,5 +116,49 @@ class LuckPermsHookTest {
         verify(user).setPrimaryGroup("vip");
         verify(userManager).saveUser(user);
         verify(messagingService).pushUserUpdate(user);
+    }
+
+    @Test
+    void setPermReplacesExistingGroupPermissionValueAndPushesUpdate() {
+        Group vip = mock(Group.class);
+        NodeMap nodeMap = mock(NodeMap.class);
+        CachedDataManager cachedData = mock(CachedDataManager.class);
+        CachedMetaData meta = mock(CachedMetaData.class);
+        PermissionNode existing = mock(PermissionNode.class);
+
+        when(existing.getPermission()).thenReturn("essentials.fly");
+        when(existing.getValue()).thenReturn(true);
+        when(existing.getExpiry()).thenReturn(null);
+
+        when(vip.getName()).thenReturn("vip");
+        when(vip.getDisplayName()).thenReturn("vip");
+        when(vip.getWeight()).thenReturn(OptionalInt.of(20));
+        when(vip.getNodes()).thenReturn(List.of(existing));
+        when(vip.data()).thenReturn(nodeMap);
+        when(vip.getCachedData()).thenReturn(cachedData);
+        when(cachedData.getMetaData()).thenReturn(meta);
+
+        when(groupManager.loadGroup("vip")).thenReturn(CompletableFuture.completedFuture(Optional.of(vip)));
+        when(groupManager.saveGroup(vip)).thenReturn(CompletableFuture.completedFuture(null));
+
+        NodeBuilderRegistry registry = mock(NodeBuilderRegistry.class);
+        PermissionNode.Builder permBuilder = mock(PermissionNode.Builder.class);
+        PermissionNode flippedNode = mock(PermissionNode.class);
+        when(luckPerms.getNodeBuilderRegistry()).thenReturn(registry);
+        when(registry.forPermission()).thenReturn(permBuilder);
+        when(permBuilder.permission("essentials.fly")).thenReturn(permBuilder);
+        when(permBuilder.value(false)).thenReturn(permBuilder);
+        when(permBuilder.build()).thenReturn(flippedNode);
+
+        try (MockedStatic<LuckPermsProvider> provider = mockStatic(LuckPermsProvider.class)) {
+            provider.when(LuckPermsProvider::get).thenReturn(luckPerms);
+            hook.modifyGroup("vip", "set_perm", "essentials.fly", false, 100, 0, false);
+        }
+
+        verify(nodeMap).clear(any(Predicate.class));
+        verify(permBuilder).value(false);
+        verify(nodeMap).add(flippedNode);
+        verify(groupManager).saveGroup(vip);
+        verify(messagingService).pushUpdate();
     }
 }

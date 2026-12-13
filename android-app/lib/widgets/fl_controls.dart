@@ -183,7 +183,7 @@ class _FlSegmentedControlState<T> extends State<FlSegmentedControl<T>>
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 13.5,
+                                          fontSize: count >= 5 ? 12.2 : 13.5,
                                           fontWeight: FontWeight.w600,
                                           color: scheme.onSurfaceVariant,
                                         ),
@@ -226,7 +226,7 @@ class _FlSegmentedControlState<T> extends State<FlSegmentedControl<T>>
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 13.5,
+                                            fontSize: count >= 5 ? 12.2 : 13.5,
                                             fontWeight: FontWeight.w700,
                                             color: scheme.onPrimary,
                                           ),

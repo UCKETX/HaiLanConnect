@@ -96,6 +96,10 @@ class BridgeController extends ChangeNotifier {
   bool loadingGroups = false;
   String? groupsError;
 
+  WhitelistOverview? whitelistOverview;
+  bool loadingWhitelist = false;
+  String? whitelistError;
+
   Color get seedColor =>
       FlClashTheme.presets[seedColorIndex.clamp(0, FlClashTheme.presets.length - 1)].color;
 
@@ -359,6 +363,8 @@ class BridgeController extends ChangeNotifier {
     economyError = null;
     luckPermsGroups = [];
     groupsError = null;
+    whitelistOverview = null;
+    whitelistError = null;
     wsLatencyMs = null;
     lastError = null;
   }
@@ -402,6 +408,7 @@ class BridgeController extends ChangeNotifier {
     final fetchedPlayers = await demo.fetchPlayers();
     final fetchedEconomy = await demo.fetchEconomyTop(limit: 50);
     final fetchedGroups = await demo.fetchLuckPermsGroups();
+    final fetchedWhitelist = await demo.fetchWhitelist();
     final fetchedHistory = await demo.fetchConsoleHistory(limit: 200);
 
     // Guard against rapid exitDemoMode()/dispose() while awaits were in flight
@@ -410,6 +417,7 @@ class BridgeController extends ChangeNotifier {
     playersOverview = fetchedPlayers;
     economyTop = fetchedEconomy;
     luckPermsGroups = fetchedGroups;
+    whitelistOverview = fetchedWhitelist;
     consoleLogs
       ..clear()
       ..addAll(fetchedHistory);
@@ -570,6 +578,7 @@ class BridgeController extends ChangeNotifier {
       unawaited(refreshPlayers(silent: true));
       unawaited(refreshEconomy(silent: true));
       unawaited(refreshLuckPermsGroups(silent: true));
+      unawaited(refreshWhitelist(silent: true));
     } catch (e) {
       if (epoch != _connectEpoch) return;
       if (certError != null) {
@@ -804,6 +813,31 @@ class BridgeController extends ChangeNotifier {
       loadingGroups = false;
       notifyListeners();
     }
+  }
+
+  Future<void> refreshWhitelist({bool silent = false}) async {
+    final client = apiClient;
+    if (client == null) return;
+    if (!silent) {
+      loadingWhitelist = true;
+      whitelistError = null;
+      notifyListeners();
+    }
+    try {
+      whitelistOverview = await client.fetchWhitelist();
+      whitelistError = null;
+    } catch (e) {
+      whitelistError = e.toString();
+    } finally {
+      loadingWhitelist = false;
+      notifyListeners();
+    }
+  }
+
+  void applyWhitelistOverview(WhitelistOverview updated) {
+    whitelistOverview = updated;
+    whitelistError = null;
+    notifyListeners();
   }
 
   Future<String> sendConsoleCommand(String rawCommand) async {

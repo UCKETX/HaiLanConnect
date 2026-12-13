@@ -164,6 +164,32 @@ class BridgeApiClient {
     return (env['message'] ?? '操作成功').toString();
   }
 
+  Future<WhitelistOverview> fetchWhitelist() async {
+    final data = await _get('/api/v1/whitelist');
+    return WhitelistOverview.fromJson(Map<String, dynamic>.from(data as Map));
+  }
+
+  Future<WhitelistOverview> updateWhitelistSettings({
+    bool? enabled,
+    bool? enforced,
+  }) async {
+    final body = <String, dynamic>{};
+    if (enabled != null) body['enabled'] = enabled;
+    if (enforced != null) body['enforced'] = enforced;
+    final env = await _postEnvelope('/api/v1/whitelist/toggle', body);
+    return WhitelistOverview.fromJson(Map<String, dynamic>.from(env['data'] as Map));
+  }
+
+  Future<WhitelistOverview> addWhitelistPlayer(String player) async {
+    final env = await _postEnvelope('/api/v1/whitelist/add', {'player': player});
+    return WhitelistOverview.fromJson(Map<String, dynamic>.from(env['data'] as Map));
+  }
+
+  Future<WhitelistOverview> removeWhitelistPlayer(String player) async {
+    final env = await _postEnvelope('/api/v1/whitelist/remove', {'player': player});
+    return WhitelistOverview.fromJson(Map<String, dynamic>.from(env['data'] as Map));
+  }
+
   Future<EconomyTopResponse> fetchEconomyTop({int limit = 40}) async {
     final data = await _get('/api/v1/economy/top', {'limit': limit.toString()});
     return EconomyTopResponse.fromJson(Map<String, dynamic>.from(data as Map));

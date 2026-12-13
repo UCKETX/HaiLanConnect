@@ -24,10 +24,13 @@ class PlayersPage extends StatefulWidget {
 }
 
 class _PlayersPageState extends State<PlayersPage> {
-  int _section = 0; // 0: Players, 1: Economy, 2: LuckPerms, 3: Bans
+  int _section = 0; // 0: Players, 1: Economy, 2: LuckPerms, 3: Bans, 4: Whitelist
   int _prevSection = 0;
   String _searchQuery = '';
+  String _whitelistQuery = '';
+  bool _whitelistBusy = false;
   final TextEditingController _searchCtrl = TextEditingController();
+  final TextEditingController _whitelistSearchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -38,6 +41,7 @@ class _PlayersPageState extends State<PlayersPage> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _whitelistSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -52,6 +56,9 @@ class _PlayersPageState extends State<PlayersPage> {
         break;
       case 2:
         await widget.controller.refreshLuckPermsGroups(silent: silent);
+        break;
+      case 4:
+        await widget.controller.refreshWhitelist(silent: silent);
         break;
     }
   }
@@ -149,10 +156,50 @@ class _PlayersPageState extends State<PlayersPage> {
   Future<void> _unbanPlayer(BannedPlayerInfo banned) async {
     final api = widget.controller.apiClient;
     if (api == null) return;
+    final reasonCtrl = TextEditingController(text: '管理员解封');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('解封玩家 - ${banned.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: reasonCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '解封理由',
+                hintText: 'LiteBans 等插件开启理由校验时必填',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: ['管理员解封', '申诉通过', '误封解除'].map((preset) {
+                return ActionChip(
+                  label: Text(preset),
+                  onPressed: () => reasonCtrl.text = preset,
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认解封')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    final reason = reasonCtrl.text.trim().isEmpty ? '管理员解封' : reasonCtrl.text.trim();
     try {
       final msg = await api.playerAction(
         action: 'unban',
         target: banned.uuid.isNotEmpty ? banned.uuid : banned.name,
+        reason: reason,
       );
       await widget.controller.refreshPlayers(silent: true);
       if (mounted) {
@@ -162,6 +209,167 @@ class _PlayersPageState extends State<PlayersPage> {
       if (mounted) {
         FlToast.error(context, e.toString());
       }
+    }
+  }
+
+  Future<void> _updateWhitelistSettings({bool? enabled, bool? enforced}) async {
+    final api = widget.controller.apiClient;
+    if (api == null || _whitelistBusy) return;
+    setState(() => _whitelistBusy = true);
+    try {
+      final updated = await api.updateWhitelistSettings(
+        enabled: enabled,
+        enforced: enforced,
+      );
+      widget.controller.applyWhitelistOverview(updated);
+      if (mounted) {
+        if (enabled != null) {
+          FlToast.success(context, enabled ? '已开启服务器白名单' : '已关闭服务器白名单');
+        } else if (enforced != null) {
+          FlToast.success(context, enforced ? '已开启严格强制白名单' : '已关闭严格强制白名单');
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        FlToast.error(context, e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _whitelistBusy = false);
+    }
+  }
+
+  Future<void> _addWhitelistDialog() async {
+    final api = widget.controller.apiClient;
+    if (api == null) return;
+    final ctrl = TextEditingController();
+    final existingNames = (widget.controller.whitelistOverview?.players ?? const <WhitelistEntry>[])
+        .map((e) => e.name.toLowerCase())
+        .toSet();
+    final quickCandidates = (widget.controller.playersOverview?.online ?? const <PlayerInfo>[])
+        .where((p) => !existingNames.contains(p.name.toLowerCase()))
+        .take(8)
+        .toList();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('添加白名单玩家'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '玩家名称或 UUID',
+                hintText: '支持逗号/空格分隔批量添加',
+              ),
+            ),
+            if (quickCandidates.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                '当前在线未加白玩家',
+                style: FlText.caption(ctx, emphasized: true),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: quickCandidates.map((p) {
+                  return ActionChip(
+                    label: Text(p.name),
+                    onPressed: () {
+                      final cur = ctrl.text.trim();
+                      ctrl.text = cur.isEmpty ? p.name : '$cur, ${p.name}';
+                    },
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('添加')),
+        ],
+      ),
+    );
+    if (ok != true || ctrl.text.trim().isEmpty) return;
+
+    final tokens = ctrl.text
+        .split(RegExp(r'[\s,，;；]+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toSet()
+        .toList();
+    if (tokens.isEmpty) return;
+
+    setState(() => _whitelistBusy = true);
+    int added = 0;
+    String? lastErr;
+    try {
+      for (final token in tokens) {
+        try {
+          final updated = await api.addWhitelistPlayer(token);
+          widget.controller.applyWhitelistOverview(updated);
+          added++;
+        } catch (e) {
+          lastErr = e.toString();
+        }
+      }
+      if (mounted) {
+        if (added > 0 && lastErr == null) {
+          FlToast.success(context, added == 1 ? '已将 ${tokens.first} 加入白名单' : '已添加 $added 名玩家到白名单');
+        } else if (added > 0 && lastErr != null) {
+          FlToast.error(context, '成功 $added 名，部分失败: $lastErr');
+        } else if (lastErr != null) {
+          FlToast.error(context, lastErr);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _whitelistBusy = false);
+    }
+  }
+
+  Future<void> _removeWhitelistPlayer(WhitelistEntry entry) async {
+    final api = widget.controller.apiClient;
+    if (api == null || _whitelistBusy) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('移出白名单 - ${entry.name}'),
+        content: const Text('移出后，当服务器开启白名单时该玩家将无法加入。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('移出'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    setState(() => _whitelistBusy = true);
+    try {
+      final updated = await api.removeWhitelistPlayer(
+        entry.uuid.isNotEmpty ? entry.uuid : entry.name,
+      );
+      widget.controller.applyWhitelistOverview(updated);
+      if (mounted) {
+        FlToast.success(context, '已将 ${entry.name} 移出白名单');
+      }
+    } catch (e) {
+      if (mounted) {
+        FlToast.error(context, e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _whitelistBusy = false);
     }
   }
 
@@ -191,6 +399,7 @@ class _PlayersPageState extends State<PlayersPage> {
               (1, '经济'),
               (2, '权限组'),
               (3, '封禁'),
+              (4, '白名单'),
             ],
             selected: _section,
             onChanged: (next) {
@@ -332,7 +541,8 @@ class _PlayersPageState extends State<PlayersPage> {
                 0 => _buildOnlinePlayersSection(context),
                 1 => _buildEconomySection(context),
                 2 => _buildGroupsSection(context),
-                _ => _buildBannedSection(context),
+                3 => _buildBannedSection(context),
+                _ => _buildWhitelistSection(context),
               },
             ),
           ),
@@ -776,6 +986,278 @@ class _PlayersPageState extends State<PlayersPage> {
           ),
         );
       }).toList(),
+    );
+  }
+
+  Widget _buildWhitelistSection(BuildContext context) {
+    final ctrl = widget.controller;
+    final scheme = Theme.of(context).colorScheme;
+    final canMod = ctrl.canModeratePlayers;
+
+    if (ctrl.activeProfile == null) {
+      return _emptyCard('请先配置并连接服务器');
+    }
+    if (ctrl.loadingWhitelist && ctrl.whitelistOverview == null) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 64),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (ctrl.whitelistError != null && ctrl.whitelistOverview == null) {
+      return _emptyCard(ctrl.whitelistError!, isError: true);
+    }
+
+    final wl = ctrl.whitelistOverview;
+    if (wl == null) {
+      return _emptyCard('正在同步白名单数据...');
+    }
+
+    final filtered = _whitelistQuery.isEmpty
+        ? wl.players
+        : wl.players.where((p) {
+            return p.name.toLowerCase().contains(_whitelistQuery) ||
+                p.uuid.toLowerCase().contains(_whitelistQuery);
+          }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FlDashboardCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          radius: FlCorner.listGroup,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  CookieBadge(
+                    active: wl.enabled,
+                    icon: Icons.verified_user_outlined,
+                    size: 40,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              '服务器白名单',
+                              style: FlText.subheadline(context, emphasized: true),
+                            ),
+                            const SizedBox(width: 8),
+                            FlStatusPill(
+                              label: wl.enabled ? '已开启 · ${wl.count} 人' : '已关闭 · ${wl.count} 人',
+                              tone: wl.enabled ? FlPillTone.ok : FlPillTone.idle,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '开启后仅白名单内的玩家与 OP 可进入服务器',
+                          style: FlText.caption(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FlSwitch(
+                    value: wl.enabled,
+                    enabled: canMod && !_whitelistBusy,
+                    onChanged: (v) => _updateWhitelistSettings(enabled: v),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Divider(
+                  height: 1,
+                  thickness: 0.6,
+                  color: scheme.outlineVariant.withValues(alpha: 0.35),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '严格强制模式 (enforce-whitelist)',
+                          style: FlText.footnote(context, emphasized: true),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '开启白名单或移出玩家时立即踢出未在名单内的在线玩家',
+                          style: FlText.caption(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FlSwitch(
+                    value: wl.enforced,
+                    enabled: canMod && !_whitelistBusy,
+                    onChanged: (v) => _updateWhitelistSettings(enforced: v),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 44,
+                decoration: ShapeDecoration(
+                  color: FlSurfaceLevel.card.colorOf(scheme),
+                  shape: FlShape.full,
+                ),
+                child: TextField(
+                  controller: _whitelistSearchCtrl,
+                  decoration: InputDecoration(
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    hintText: '搜索白名单玩家名 / UUID...',
+                    hintStyle: FlText.subheadline(context, color: scheme.onSurfaceVariant),
+                    prefixIcon: Icon(
+                      Icons.search_rounded,
+                      size: 20,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    suffixIcon: _whitelistQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _whitelistSearchCtrl.clear();
+                              setState(() => _whitelistQuery = '');
+                            },
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                  onChanged: (v) => setState(() => _whitelistQuery = v.trim().toLowerCase()),
+                ),
+              ),
+            ),
+            if (canMod) ...[
+              const SizedBox(width: 10),
+              ElasticPress(
+                onTap: _whitelistBusy ? null : _addWhitelistDialog,
+                child: Container(
+                  height: 44,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: ShapeDecoration(
+                    color: scheme.primary,
+                    shape: FlShape.full,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.person_add_alt_1_rounded, size: 18, color: scheme.onPrimary),
+                      const SizedBox(width: 6),
+                      Text(
+                        '添加',
+                        style: FlText.footnote(context, emphasized: true, color: scheme.onPrimary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (filtered.isEmpty)
+          _emptyCard(
+            wl.players.isEmpty
+                ? '白名单暂无玩家\n点击右上角“添加”录入玩家名称或 UUID'
+                : '未找到匹配的白名单玩家',
+          )
+        else
+          FlGroupedCard(
+            dividerIndent: 64,
+            showShadow: true,
+            children: filtered.map((entry) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    FlNotchedBadge(
+                      size: 38,
+                      radius: 13,
+                      backgroundColor: FlSurfaceLevel.block.colorOf(scheme),
+                      statusDotColor: entry.online ? context.flStatus.ok : null,
+                      child: Text(
+                        entry.name.isNotEmpty ? entry.name[0].toUpperCase() : '?',
+                        style: FlText.subheadline(context, emphasized: true, color: scheme.primary),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  entry.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: FlText.subheadline(context, emphasized: true),
+                                ),
+                              ),
+                              if (entry.online) ...[
+                                const SizedBox(width: 6),
+                                const FlStatusPill(label: '在线', tone: FlPillTone.ok),
+                              ],
+                              if (entry.op) ...[
+                                const SizedBox(width: 6),
+                                const FlStatusPill(label: 'OP', tone: FlPillTone.warn),
+                              ],
+                            ],
+                          ),
+                          if (entry.uuid.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              entry.uuid,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: FlText.caption(context).copyWith(fontFamily: 'monospace'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (canMod) ...[
+                      const SizedBox(width: 8),
+                      ElasticPress(
+                        onTap: _whitelistBusy ? null : () => _removeWhitelistPlayer(entry),
+                        child: Container(
+                          height: 32,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          alignment: Alignment.center,
+                          decoration: ShapeDecoration(
+                            color: FlSurfaceLevel.block.colorOf(scheme),
+                            shape: FlShape.full,
+                          ),
+                          child: Text(
+                            '移出',
+                            style: FlText.footnote(context, emphasized: true, color: scheme.error),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+      ],
     );
   }
 

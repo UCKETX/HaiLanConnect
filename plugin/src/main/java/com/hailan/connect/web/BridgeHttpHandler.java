@@ -136,6 +136,44 @@ public final class BridgeHttpHandler {
                 return ApiResponse.success(String.valueOf(res.getOrDefault("message", "OK")), res);
             }
 
+            // Server Whitelist
+            if ("GET".equals(method) && "/api/v1/whitelist".equals(path)) {
+                return ApiResponse.success(playerService.getWhitelistOverview());
+            }
+            if ("POST".equals(method) && "/api/v1/whitelist/toggle".equals(path)) {
+                if (!role.canModeratePlayers()) {
+                    return ApiResponse.error(403, "权限不足：当前只读密钥不允许修改白名单开关");
+                }
+                JsonObject json = parseJsonObject(bodyText);
+                Boolean enabled = getNullableBoolean(json, "enabled");
+                Boolean enforced = getNullableBoolean(json, "enforced");
+                if (enabled == null && enforced == null) {
+                    return ApiResponse.error(400, "请至少提供 enabled 或 enforced 参数");
+                }
+                Map<String, Object> updated = playerService.updateWhitelistSettings(
+                        enabled, enforced, config.isAuditLog()
+                );
+                return ApiResponse.success("白名单设置已更新", updated);
+            }
+            if ("POST".equals(method) && "/api/v1/whitelist/add".equals(path)) {
+                if (!role.canModeratePlayers()) {
+                    return ApiResponse.error(403, "权限不足：当前只读密钥不允许编辑白名单");
+                }
+                JsonObject json = parseJsonObject(bodyText);
+                String player = getString(json, "player", "");
+                Map<String, Object> updated = playerService.addWhitelistPlayer(player, config.isAuditLog());
+                return ApiResponse.success("已将 " + updated.getOrDefault("added", player) + " 加入白名单", updated);
+            }
+            if ("POST".equals(method) && "/api/v1/whitelist/remove".equals(path)) {
+                if (!role.canModeratePlayers()) {
+                    return ApiResponse.error(403, "权限不足：当前只读密钥不允许编辑白名单");
+                }
+                JsonObject json = parseJsonObject(bodyText);
+                String player = getString(json, "player", "");
+                Map<String, Object> updated = playerService.removeWhitelistPlayer(player, config.isAuditLog());
+                return ApiResponse.success("已将 " + updated.getOrDefault("removed", player) + " 移出白名单", updated);
+            }
+
             // Vault Economy (strictly Vault-only)
             if ("GET".equals(method) && "/api/v1/economy/status".equals(path)) {
                 return ApiResponse.success(economyService.getStatus());
@@ -350,6 +388,18 @@ public final class BridgeHttpHandler {
             return el.getAsBoolean();
         } catch (Exception e) {
             return fallback;
+        }
+    }
+
+    private static Boolean getNullableBoolean(JsonObject obj, String key) {
+        JsonElement el = obj.get(key);
+        if (el == null || el.isJsonNull()) {
+            return null;
+        }
+        try {
+            return el.getAsBoolean();
+        } catch (Exception e) {
+            return null;
         }
     }
 }

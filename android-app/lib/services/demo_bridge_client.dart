@@ -30,6 +30,9 @@ class DemoBridgeApiClient extends BridgeApiClient {
 
   late List<PlayerInfo> _onlinePlayers;
   late List<BannedPlayerInfo> _bannedPlayers;
+  late List<WhitelistEntry> _whitelistPlayers;
+  bool _whitelistEnabled = false;
+  bool _whitelistEnforced = false;
   late List<LpGroupInfo> _groups;
   late Map<String, LpUserDetails> _lpUsers;
   late List<ConsoleLogEntry> _logs;
@@ -236,6 +239,31 @@ class DemoBridgeApiClient extends BridgeApiClient {
     ];
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _whitelistEnabled = false;
+    _whitelistEnforced = false;
+    _whitelistPlayers = [
+      WhitelistEntry(
+        uuid: '7f2e91a0-4c1b-4b68-9f11-8a2c3d4e5001',
+        name: 'Hakimi_MC',
+        online: true,
+        op: true,
+        lastSeen: nowMs,
+      ),
+      WhitelistEntry(
+        uuid: '7f2e91a0-4c1b-4b68-9f11-8a2c3d4e5002',
+        name: 'Steve_CN',
+        online: true,
+        op: true,
+        lastSeen: nowMs,
+      ),
+      WhitelistEntry(
+        uuid: '7f2e91a0-4c1b-4b68-9f11-8a2c3d4e5003',
+        name: 'Sakura_Tea',
+        online: true,
+        op: false,
+        lastSeen: nowMs,
+      ),
+    ];
     _bannedPlayers = [
       BannedPlayerInfo(
         uuid: '9a001122-3344-5566-7788-9900aabbcc01',
@@ -749,13 +777,14 @@ class DemoBridgeApiClient extends BridgeApiClient {
         (b) => b.uuid == target || b.name.toLowerCase() == target.toLowerCase(),
       );
       if (_bannedPlayers.length < before) {
+        final effectiveReason = reason.trim().isEmpty ? '管理员解封' : reason.trim();
         _appendLog(_makeLog(
           timestampMs: nowMs,
           level: 'INFO',
           logger: 'BanManager',
-          message: 'Unbanned player $target (demo)',
+          message: 'Unbanned player $target ($effectiveReason) [demo]',
         ));
-        return '已解除封禁 $target';
+        return '已解除封禁 $target（理由: $effectiveReason）';
       }
       throw ApiException(404, '未在封禁列表中找到 $target');
     }
@@ -950,18 +979,28 @@ class DemoBridgeApiClient extends BridgeApiClient {
         suffix = node;
         break;
       case 'add_perm':
-        perms.removeWhere((p) => p.key == node);
+      case 'set_perm':
+        LpPermissionNode? existing;
+        for (final p in perms) {
+          if (p.key.toLowerCase() == node.toLowerCase()) {
+            existing = p;
+            break;
+          }
+        }
+        perms.removeWhere((p) => p.key.toLowerCase() == node.toLowerCase());
+        final keepExistingExpiry = action == 'set_perm' && durationSeconds <= 0 && existing != null;
         final exp = durationSeconds > 0
             ? (DateTime.now().millisecondsSinceEpoch ~/ 1000) + durationSeconds
-            : 0;
+            : (keepExistingExpiry ? existing.expiryEpochSec : 0);
         perms.add(
           LpPermissionNode(
-            key: node,
+            key: existing?.key ?? node,
             value: value,
-            temporary: durationSeconds > 0,
+            temporary: durationSeconds > 0 || (keepExistingExpiry && existing.temporary),
             expiryEpochSec: exp,
           ),
         );
+        perms.sort((a, b) => a.key.compareTo(b.key));
         break;
       case 'remove_perm':
         perms.removeWhere((p) => p.key == node);
@@ -1044,15 +1083,27 @@ class DemoBridgeApiClient extends BridgeApiClient {
         groups.removeWhere((g) => g.group == target);
         break;
       case 'add_perm':
-        perms.removeWhere((n) => n.key == target);
+      case 'set_perm':
+        LpPermissionNode? existing;
+        for (final n in perms) {
+          if (n.key.toLowerCase() == target.toLowerCase()) {
+            existing = n;
+            break;
+          }
+        }
+        perms.removeWhere((n) => n.key.toLowerCase() == target.toLowerCase());
+        final keepExistingExpiry = action == 'set_perm' && durationSeconds <= 0 && existing != null;
         perms.add(
           LpPermissionNode(
-            key: target,
+            key: existing?.key ?? target,
             value: value,
-            temporary: durationSeconds > 0,
-            expiryEpochSec: expSec,
+            temporary: durationSeconds > 0 || (keepExistingExpiry && existing.temporary),
+            expiryEpochSec: durationSeconds > 0
+                ? expSec
+                : (keepExistingExpiry ? existing.expiryEpochSec : 0),
           ),
         );
+        perms.sort((a, b) => a.key.compareTo(b.key));
         break;
       case 'remove_perm':
         perms.removeWhere((n) => n.key == target);
@@ -1084,6 +1135,102 @@ class DemoBridgeApiClient extends BridgeApiClient {
     );
     _lpUsers[p.uuid] = updated;
     return updated;
+  }
+
+  WhitelistOverview _buildWhitelistOverview() {
+    final sorted = List<WhitelistEntry>.from(_whitelistPlayers)
+      ..sort((a, b) {
+        if (a.online != b.online) return a.online ? -1 : 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    return WhitelistOverview(
+      enabled: _whitelistEnabled,
+      enforced: _whitelistEnforced,
+      count: sorted.length,
+      players: sorted,
+    );
+  }
+
+  @override
+  Future<WhitelistOverview> fetchWhitelist() async => _buildWhitelistOverview();
+
+  @override
+  Future<WhitelistOverview> updateWhitelistSettings({
+    bool? enabled,
+    bool? enforced,
+  }) async {
+    if (enabled != null) _whitelistEnabled = enabled;
+    if (enforced != null) _whitelistEnforced = enforced;
+    _appendLog(_makeLog(
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
+      level: 'INFO',
+      logger: 'Whitelist',
+      message: 'Whitelist updated: enabled=$_whitelistEnabled, enforced=$_whitelistEnforced (demo)',
+    ));
+    return _buildWhitelistOverview();
+  }
+
+  @override
+  Future<WhitelistOverview> addWhitelistPlayer(String player) async {
+    final clean = player.trim();
+    if (clean.isEmpty) {
+      throw const ApiException(400, '玩家名称或 UUID 不能为空');
+    }
+    final already = _whitelistPlayers.any(
+      (e) => e.name.toLowerCase() == clean.toLowerCase() || e.uuid.toLowerCase() == clean.toLowerCase(),
+    );
+    if (!already) {
+      final onlineIdx = _findOnlineIdx(clean);
+      if (onlineIdx >= 0) {
+        final p = _onlinePlayers[onlineIdx];
+        _whitelistPlayers.add(
+          WhitelistEntry(
+            uuid: p.uuid,
+            name: p.name,
+            online: true,
+            op: p.op,
+            lastSeen: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      } else {
+        final suffix = (_whitelistPlayers.length + 10).toRadixString(16).padLeft(4, '0');
+        _whitelistPlayers.add(
+          WhitelistEntry(
+            uuid: '7f2e91a0-4c1b-4b68-9f11-8a2c3d4e$suffix',
+            name: clean,
+            online: false,
+            op: false,
+            lastSeen: 0,
+          ),
+        );
+      }
+      _appendLog(_makeLog(
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+        level: 'INFO',
+        logger: 'Whitelist',
+        message: 'Added $clean to server whitelist (demo)',
+      ));
+    }
+    return _buildWhitelistOverview();
+  }
+
+  @override
+  Future<WhitelistOverview> removeWhitelistPlayer(String player) async {
+    final clean = player.trim().toLowerCase();
+    final before = _whitelistPlayers.length;
+    _whitelistPlayers.removeWhere(
+      (e) => e.uuid.toLowerCase() == clean || e.name.toLowerCase() == clean,
+    );
+    if (_whitelistPlayers.length == before) {
+      throw ApiException(404, '白名单中未找到该玩家: $player');
+    }
+    _appendLog(_makeLog(
+      timestampMs: DateTime.now().millisecondsSinceEpoch,
+      level: 'INFO',
+      logger: 'Whitelist',
+      message: 'Removed $player from server whitelist (demo)',
+    ));
+    return _buildWhitelistOverview();
   }
 
   @override

@@ -180,11 +180,15 @@ class BanServiceTest {
         lb.banPlayer(steve, "Steve", "刷屏", 1440);
         lb.banPlayer(steve, "Steve", "-s 试图注入静默参数\n/op hacker", 90);
         lb.unbanPlayer(steveId.toString(), false);
+        lb.unbanPlayer(steveId.toString(), "申诉通过", false);
+        lb.unbanPlayer(steveId.toString(), "-s 试图注入参数", false);
 
         assertEquals("litebans:ban Steve 恶意破坏", dispatched.get(0));
         assertEquals("litebans:tempban Steve 1d 刷屏", dispatched.get(1));
         assertEquals("litebans:tempban Steve 90m 原因: -s 试图注入静默参数 /op hacker", dispatched.get(2));
-        assertEquals("litebans:unban " + steveId, dispatched.get(3));
+        assertEquals("litebans:unban " + steveId + " 管理员解封", dispatched.get(3));
+        assertEquals("litebans:unban " + steveId + " 申诉通过", dispatched.get(4));
+        assertEquals("litebans:unban " + steveId + " 原因: -s 试图注入参数", dispatched.get(5));
 
         // Reject unsafe target strings containing spaces or command separators
         assertThrows(IllegalArgumentException.class, () -> BanService.sanitizeTarget("Steve; op hacker"));
@@ -194,12 +198,20 @@ class BanServiceTest {
         BridgeConfig.BanCommands customCmds = new BridgeConfig.BanCommands(
                 "/myban {player} {reason}",
                 "/mytempban {uuid} {duration} {reason}",
-                "/myunban {player}",
+                "/myunban {player} {reason}",
                 "/mykick {player} {reason}"
         );
         assertEquals(
                 "mytempban " + steveId + " 2h 测试原因",
                 BanService.buildBanCommand(BanService.Provider.CUSTOM, "Steve", steveId.toString(), 120, "测试原因", customCmds)
+        );
+        assertEquals(
+                "myunban Steve 误封解除",
+                BanService.buildUnbanCommand(BanService.Provider.CUSTOM, "Steve", steveId.toString(), "误封解除", customCmds)
+        );
+        assertEquals(
+                "libertybans:unban Steve 误封解除",
+                BanService.buildUnbanCommand(BanService.Provider.LIBERTYBANS, "Steve", steveId.toString(), "误封解除", customCmds)
         );
         assertEquals(
                 "libertybans:ban Steve 1d 违规",

@@ -151,6 +151,62 @@ class PlayersOverview {
   }
 }
 
+class WhitelistEntry {
+  final String uuid;
+  final String name;
+  final bool online;
+  final bool op;
+  final int lastSeen;
+
+  const WhitelistEntry({
+    required this.uuid,
+    required this.name,
+    this.online = false,
+    this.op = false,
+    this.lastSeen = 0,
+  });
+
+  factory WhitelistEntry.fromJson(Map<String, dynamic> json) {
+    final uuid = (json['uuid'] ?? '').toString();
+    final rawName = (json['name'] ?? '').toString().trim();
+    return WhitelistEntry(
+      uuid: uuid,
+      name: rawName.isNotEmpty ? rawName : (uuid.isNotEmpty ? uuid : 'Unknown'),
+      online: json['online'] == true,
+      op: json['op'] == true,
+      lastSeen: _numToInt(json['lastSeen'], 0),
+    );
+  }
+}
+
+class WhitelistOverview {
+  final bool enabled;
+  final bool enforced;
+  final int count;
+  final List<WhitelistEntry> players;
+
+  const WhitelistOverview({
+    required this.enabled,
+    this.enforced = false,
+    required this.count,
+    required this.players,
+  });
+
+  factory WhitelistOverview.fromJson(Map<String, dynamic> json) {
+    final raw = json['players'] as List? ?? const [];
+    final players = raw
+        .whereType<Map>()
+        .map((e) => WhitelistEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return WhitelistOverview(
+      enabled: json['enabled'] == true,
+      enforced: json['enforced'] == true,
+      count: _numToInt(json['count'], players.length),
+      players: players,
+    );
+  }
+}
+
 int _numToInt(dynamic v, int fallback) {
   if (v is int) return v;
   if (v is num) return v.toInt();

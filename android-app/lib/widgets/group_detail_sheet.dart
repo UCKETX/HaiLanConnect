@@ -40,11 +40,19 @@ class GroupDetailSheet extends StatefulWidget {
 class _GroupDetailSheetState extends State<GroupDetailSheet> {
   late LpGroupInfo _group;
   bool _busy = false;
+  String _permQuery = '';
+  final TextEditingController _permSearchCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _group = widget.initialGroup;
+  }
+
+  @override
+  void dispose() {
+    _permSearchCtrl.dispose();
+    super.dispose();
   }
 
   void _snack(String msg, {bool isError = false}) {
@@ -163,6 +171,15 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
       node: permCtrl.text.trim(),
       value: allow,
       successText: '已添加权限节点',
+    );
+  }
+
+  Future<void> _togglePerm(LpPermissionNode perm, bool nextValue) async {
+    await _modify(
+      action: 'set_perm',
+      node: perm.key,
+      value: nextValue,
+      successText: '${perm.key} 已设为 ${nextValue ? "true" : "false"}',
     );
   }
 
@@ -347,32 +364,120 @@ class _GroupDetailSheetState extends State<GroupDetailSheet> {
                   : null,
               child: _group.permissions.isEmpty
                   ? Text('暂无直接权限节点', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13))
-                  : Column(
-                      children: _group.permissions.map((perm) {
-                        return ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            perm.value ? Icons.check_circle_outline : Icons.cancel_outlined,
-                            size: 18,
-                            color: perm.value ? const Color(0xFF10B981) : scheme.error,
-                          ),
-                          title: Text(
-                            perm.key,
-                            style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
-                          ),
-                          trailing: canMod
-                              ? IconButton(
-                                  icon: const Icon(Icons.close, size: 18),
-                                  onPressed: () => _modify(
-                                    action: 'remove_perm',
-                                    node: perm.key,
-                                    successText: '已移除 ${perm.key}',
+                  : Builder(
+                      builder: (context) {
+                        final filtered = _permQuery.isEmpty
+                            ? _group.permissions
+                            : _group.permissions
+                                .where((p) => p.key.toLowerCase().contains(_permQuery))
+                                .toList();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_group.permissions.length >= 6) ...[
+                              TextField(
+                                controller: _permSearchCtrl,
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  hintText: '筛选权限节点...',
+                                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                                  suffixIcon: _permQuery.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(Icons.close_rounded, size: 16),
+                                          onPressed: () {
+                                            _permSearchCtrl.clear();
+                                            setState(() => _permQuery = '');
+                                          },
+                                        )
+                                      : null,
+                                ),
+                                onChanged: (v) => setState(() => _permQuery = v.trim().toLowerCase()),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                            if (filtered.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                child: Text(
+                                  '没有匹配的权限节点',
+                                  style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+                                ),
+                              )
+                            else
+                              for (int i = 0; i < filtered.length; i++) ...[
+                                if (i > 0)
+                                  Divider(
+                                    height: 1,
+                                    thickness: 0.5,
+                                    color: scheme.outlineVariant.withValues(alpha: 0.35),
                                   ),
-                                )
-                              : null,
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 9),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              filtered[i].key,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontFamily: 'monospace',
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${filtered[i].value ? "允许 (true)" : "拒绝 (false)"}'
+                                              '${filtered[i].temporary ? " · 限时" : ""}',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: filtered[i].value
+                                                    ? context.flStatus.ok
+                                                    : scheme.error,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      if (canMod) ...[
+                                        FlSwitch(
+                                          value: filtered[i].value,
+                                          enabled: !_busy,
+                                          onChanged: (next) => _togglePerm(filtered[i], next),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        IconButton(
+                                          tooltip: '移除权限节点',
+                                          visualDensity: VisualDensity.compact,
+                                          icon: Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 19,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _modify(
+                                                    action: 'remove_perm',
+                                                    node: filtered[i].key,
+                                                    successText: '已移除 ${filtered[i].key}',
+                                                  ),
+                                        ),
+                                      ] else
+                                        FlStatusPill(
+                                          label: filtered[i].value ? 'true' : 'false',
+                                          tone: filtered[i].value ? FlPillTone.ok : FlPillTone.error,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                          ],
                         );
-                      }).toList(),
+                      },
                     ),
             ),
           ],

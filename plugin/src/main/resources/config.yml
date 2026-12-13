@@ -71,5 +71,5 @@ bans:
   commands:
     ban: "ban {player} {reason}"
     tempban: "tempban {player} {duration} {reason}"
-    unban: "unban {player}"
+    unban: "unban {player} {reason}"
     kick: "kick {player} {reason}"

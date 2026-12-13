@@ -135,11 +135,24 @@ final class LuckPermsHook {
         }
 
         switch (action) {
-            case "add_perm" -> {
+            case "add_perm", "set_perm" -> {
                 requireText(nodeText, "权限节点不能为空");
-                PermissionNode.Builder builder = PermissionNode.builder(nodeText.trim()).value(value);
+                String key = nodeText.trim();
+                Instant preservedExpiry = null;
+                if ("set_perm".equals(action) && durationSeconds <= 0) {
+                    for (Node existing : group.getNodes()) {
+                        if (existing instanceof PermissionNode pn && pn.getPermission().equalsIgnoreCase(key)) {
+                            preservedExpiry = pn.getExpiry();
+                            break;
+                        }
+                    }
+                }
+                group.data().clear(n -> n instanceof PermissionNode pn && pn.getPermission().equalsIgnoreCase(key));
+                PermissionNode.Builder builder = PermissionNode.builder(key).value(value);
                 if (durationSeconds > 0) {
                     builder.expiry(durationSeconds, TimeUnit.SECONDS);
+                } else if (preservedExpiry != null && preservedExpiry.isAfter(Instant.now())) {
+                    builder.expiry(preservedExpiry);
                 }
                 group.data().add(builder.build());
             }
@@ -267,11 +280,24 @@ final class LuckPermsHook {
                 }
                 user.data().clear(n -> n instanceof InheritanceNode in && in.getGroupName().equalsIgnoreCase(groupName));
             }
-            case "add_perm" -> {
+            case "add_perm", "set_perm" -> {
                 requireText(target, "权限节点不能为空");
-                PermissionNode.Builder builder = PermissionNode.builder(target.trim()).value(value);
+                String key = target.trim();
+                Instant preservedExpiry = null;
+                if ("set_perm".equals(action) && durationSeconds <= 0) {
+                    for (Node existing : user.getNodes()) {
+                        if (existing instanceof PermissionNode pn && pn.getPermission().equalsIgnoreCase(key)) {
+                            preservedExpiry = pn.getExpiry();
+                            break;
+                        }
+                    }
+                }
+                user.data().clear(n -> n instanceof PermissionNode pn && pn.getPermission().equalsIgnoreCase(key));
+                PermissionNode.Builder builder = PermissionNode.builder(key).value(value);
                 if (durationSeconds > 0) {
                     builder.expiry(durationSeconds, TimeUnit.SECONDS);
+                } else if (preservedExpiry != null && preservedExpiry.isAfter(Instant.now())) {
+                    builder.expiry(preservedExpiry);
                 }
                 user.data().add(builder.build());
             }

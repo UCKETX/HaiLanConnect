@@ -106,7 +106,7 @@ public final class BridgeConfig {
         public static final BanCommands DEFAULT = new BanCommands(
                 "ban {player} {reason}",
                 "tempban {player} {duration} {reason}",
-                "unban {player}",
+                "unban {player} {reason}",
                 "kick {player} {reason}"
         );
     }

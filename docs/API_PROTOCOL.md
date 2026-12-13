@@ -35,19 +35,23 @@
 | `GET` | `/api/v1/auth/me` | `viewer` | 返回当前已认证密钥的 `tokenId`、`role` 与 `permissions`（绝不返回密钥原文） |
 | `GET` | `/api/v1/overview` | `viewer` | 完整概览：Paper 指标（TPS/MSPT/在线人数/世界区块实体/开服时长）、VPS 指标（CPU/Load/RAM/Swap/宿主机时长）、JVM 堆内存、Vault / LuckPerms / `banProvider` 联动状态、`heatmap`（近 60 次实时负载矩阵 + 7×12 周活跃热力图）及 `auth` 角色信息 |
 
-### 2.2 玩家管理与封禁联动
+### 2.2 玩家管理、白名单与封禁联动
 | 方法 | 路径 | 最低角色 | 说明 |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/players` | `viewer` | 获取全部在线玩家详细信息、当前封禁后端名称（`banProvider`）以及合并去重后的活跃封禁列表（支持 LiteBans / LibertyBans / AdvancedBan / 原版 Paper） |
 | `GET` | `/api/v1/players/lookup?query=<nameOrUuid>` | `viewer` | 查询指定在线或离线玩家详情（封禁态同步校验外置封禁插件与原版） |
-| `POST` | `/api/v1/players/action` | `moderator`（`op`/`deop` 需 `admin`） | 执行玩家管理动作（`ban` / `unban` / `kick` 自动路由至 LiteBans 等外置封禁插件或自定义命令模板） |
+| `POST` | `/api/v1/players/action` | `moderator`（`op`/`deop` 需 `admin`） | 执行玩家管理动作（`ban` / `unban` / `kick` 自动路由至 LiteBans 等外置封禁插件或自定义命令模板；`unban` 支持传入 `reason` 并提供默认理由以兼容 LiteBans `require_unban_unmute_reason`） |
+| `GET` | `/api/v1/whitelist` | `viewer` | 获取服务器白名单开关（`enabled`）、严格强制模式（`enforced`）及白名单玩家列表 |
+| `POST` | `/api/v1/whitelist/toggle` | `moderator` | 更新白名单开关与强制模式：`{"enabled": true, "enforced": false}` |
+| `POST` | `/api/v1/whitelist/add` | `moderator` | 添加玩家到白名单（支持玩家名或 UUID）：`{"player": "Steve"}` |
+| `POST` | `/api/v1/whitelist/remove` | `moderator` | 将玩家移出白名单（支持玩家名或 UUID）：`{"player": "Steve"}` |
 
 `POST /api/v1/players/action` 请求体：
 ```json
 {
   "target": "Steve",
   "action": "kick | ban | unban | gamemode | heal | feed | op | deop | msg | tp | broadcast",
-  "reason": "可选原因（kick/ban）",
+  "reason": "可选原因（kick/ban/unban）",
   "value": "模式名 / 私信内容 / 公告内容 / 传送目标玩家或 world,x,y,z",
   "durationMinutes": 0
 }
@@ -69,7 +73,7 @@
 | `GET` | `/api/v1/luckperms/groups` | `viewer` | 列出所有权限组（按权重降序，含前后缀、父级继承与权限节点列表） |
 | `POST` | `/api/v1/luckperms/groups/create` | `admin` | 创建权限组：`{"name": "vip", "weight": 10}` |
 | `POST` | `/api/v1/luckperms/groups/delete` | `admin` | 删除权限组：`{"name": "vip"}`（禁止删除 `default`） |
-| `POST` | `/api/v1/luckperms/groups/modify` | `admin` | 编辑权限组（`add_perm`, `remove_perm`, `set_prefix`, `set_suffix`, `set_weight`, `add_parent`, `remove_parent`） |
+| `POST` | `/api/v1/luckperms/groups/modify` | `admin` | 编辑权限组（`add_perm`, `set_perm`, `remove_perm`, `set_prefix`, `set_suffix`, `set_weight`, `add_parent`, `remove_parent`） |
 | `GET` | `/api/v1/luckperms/user?player=<nameOrUuid>` | `viewer` | 查询玩家主权限组、所有继承组、独立权限节点与前后缀 |
 | `POST` | `/api/v1/luckperms/user/modify` | `admin` | 编辑玩家权限（支持 `durationSeconds` 临时期限） |
 

@@ -152,6 +152,7 @@ class _HomeShellState extends State<HomeShell>
           ctrl.refreshPlayers(silent: false);
           ctrl.refreshEconomy(silent: true);
           ctrl.refreshLuckPermsGroups(silent: true);
+          ctrl.refreshWhitelist(silent: true);
         } else if (_tabIndex == 2) {
           ctrl.reloadConsoleHistory();
         } else {

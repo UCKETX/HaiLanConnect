@@ -4,13 +4,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:hailan_connect/models/system_metrics.dart';
 import 'package:hailan_connect/pages/console_page.dart';
+import 'package:hailan_connect/pages/players_page.dart';
 import 'package:hailan_connect/services/bridge_controller.dart';
 import 'package:hailan_connect/services/demo_bridge_client.dart';
 import 'package:hailan_connect/services/tls_http_client.dart';
 import 'package:hailan_connect/services/token_storage.dart';
 import 'package:hailan_connect/theme/flclash_theme.dart';
+import 'package:hailan_connect/widgets/fl_controls.dart';
 import 'package:hailan_connect/widgets/fl_navigation_dock.dart';
 import 'package:hailan_connect/widgets/fl_toast.dart';
+import 'package:hailan_connect/widgets/group_detail_sheet.dart';
 import 'package:hailan_connect/widgets/liquid_glass.dart';
 import 'package:hailan_connect/widgets/server_heatmap_card.dart';
 import 'package:hailan_connect/widgets/tls_trust_sheet.dart';
@@ -219,5 +222,102 @@ void main() {
     await drag.up();
     await tester.pumpAndSettle();
     expect(selectedIndex, 3);
+  });
+
+  testWidgets('GroupDetailSheet toggles existing permission node between true and false via FlSwitch', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = BridgeController(tokenStorage: InMemoryTokenStorage());
+    addTearDown(controller.dispose);
+    await controller.enterDemoMode(startTimers: false);
+
+    final mvp = controller.luckPermsGroups.firstWhere((g) => g.name == 'mvp');
+    expect(mvp.permissions.firstWhere((p) => p.key == 'essentials.fly').value, isTrue);
+
+    await tester.pumpWidget(
+      _wrapTestApp(
+        GroupDetailSheet(controller: controller, initialGroup: mvp),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('essentials.fly'), findsOneWidget);
+    final switches = find.byType(FlSwitch);
+    expect(switches, findsWidgets);
+
+    // Tap first permission switch (essentials.enderchest / essentials.fly sorted)
+    final firstKey = mvp.permissions.first.key;
+    await tester.ensureVisible(switches.first);
+    await tester.pumpAndSettle();
+    await tester.tap(switches.first);
+    await tester.pumpAndSettle();
+
+    final updatedGroup = controller.luckPermsGroups.firstWhere((g) => g.name == 'mvp');
+    expect(
+      updatedGroup.permissions.firstWhere((p) => p.key == firstKey).value,
+      isFalse,
+    );
+    expect(find.text('拒绝 (false)'), findsOneWidget);
+  });
+
+  testWidgets('PlayersPage whitelist tab toggles whitelist, adds and removes players', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = BridgeController(tokenStorage: InMemoryTokenStorage());
+    addTearDown(controller.dispose);
+    await controller.enterDemoMode(startTimers: false);
+
+    await tester.pumpWidget(
+      _wrapTestApp(
+        ListenableBuilder(
+          listenable: controller,
+          builder: (_, __) => PlayersPage(controller: controller),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('白名单').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('服务器白名单'), findsOneWidget);
+    expect(controller.whitelistOverview?.enabled, isFalse);
+
+    // Enable whitelist via first FlSwitch
+    await tester.tap(find.byType(FlSwitch).first);
+    await tester.pumpAndSettle();
+    expect(controller.whitelistOverview?.enabled, isTrue);
+
+    // Add a player via Add button + dialog
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+      'NewBuilder',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, '添加'));
+    await tester.pumpAndSettle();
+
+    expect(
+      controller.whitelistOverview?.players.any((p) => p.name == 'NewBuilder'),
+      isTrue,
+    );
+
+    // Switch to Banned tab and unban with reason dialog
+    await tester.tap(find.text('封禁').first);
+    await tester.pumpAndSettle();
+    expect(find.text('GriefBot_99'), findsOneWidget);
+
+    await tester.tap(find.text('解封').first);
+    await tester.pumpAndSettle();
+    expect(find.text('解封理由'), findsOneWidget);
+
+    await tester.tap(find.text('申诉通过'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '确认解封'));
+    await tester.pumpAndSettle();
+
+    expect(
+      controller.playersOverview?.banned.any((b) => b.name == 'GriefBot_99'),
+      isFalse,
+    );
   });
 }

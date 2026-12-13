@@ -226,7 +226,16 @@ public final class BanService {
      * Issues an unban through the active ban provider AND clears any lingering vanilla ban entry.
      */
     public String unbanPlayer(String rawTargetQuery, boolean auditLog) throws Exception {
+        return unbanPlayer(rawTargetQuery, "", auditLog);
+    }
+
+    /**
+     * Issues an unban with an explicit reason (required by LiteBans when
+     * {@code require_unban_unmute_reason: true}) AND clears any lingering vanilla ban entry.
+     */
+    public String unbanPlayer(String rawTargetQuery, String rawReason, boolean auditLog) throws Exception {
         String trimmed = sanitizeTarget(rawTargetQuery);
+        String reason = sanitizeReason(rawReason, "管理员解封");
         Provider provider = this.activeProvider;
 
         boolean vanillaPardoned = false;
@@ -243,7 +252,7 @@ public final class BanService {
                 throw new IllegalArgumentException("封禁列表中未找到该玩家: " + trimmed);
             }
             if (auditLog && plugin != null) {
-                plugin.getLogger().info("[App Player] 解封玩家: " + trimmed);
+                plugin.getLogger().info("[App Player] 解封玩家: " + trimmed + " (" + reason + ")");
             }
             return "已解除封禁: " + trimmed;
         }
@@ -252,14 +261,14 @@ public final class BanService {
         String cmdTarget = (provider == Provider.LITEBANS || provider == Provider.LIBERTYBANS)
                 ? trimmed
                 : (resolvedName != null && SAFE_TARGET_PATTERN.matcher(resolvedName).matches() ? resolvedName : trimmed);
-        String cmd = buildUnbanCommand(provider, cmdTarget, trimmed, config.getBanCommands());
+        String cmd = buildUnbanCommand(provider, cmdTarget, trimmed, reason, config.getBanCommands());
         boolean ok = commandDispatcher.dispatch(cmd);
         if (!ok && !vanillaPardoned) {
             throw new IllegalStateException("解封指令执行失败（请确认 " + provider.displayName() + " 已启用）: /" + cmd);
         }
         awaitExternalDbSettle(provider);
         if (auditLog && plugin != null) {
-            plugin.getLogger().info("[App Player] 通过 " + provider.displayName() + " 解封玩家: " + trimmed);
+            plugin.getLogger().info("[App Player] 通过 " + provider.displayName() + " 解封玩家: " + trimmed + " (" + reason + ")");
         }
         return "已通过 " + provider.displayName() + " 解除封禁: " + (resolvedName != null ? resolvedName : trimmed);
     }
@@ -745,14 +754,25 @@ public final class BanService {
             String uuid,
             BridgeConfig.BanCommands customTemplates
     ) {
+        return buildUnbanCommand(provider, targetToken, uuid, "管理员解封", customTemplates);
+    }
+
+    static String buildUnbanCommand(
+            Provider provider,
+            String targetToken,
+            String uuid,
+            String sanitizedReason,
+            BridgeConfig.BanCommands customTemplates
+    ) {
         String safeTarget = sanitizeTarget(targetToken);
+        String reason = sanitizeReason(sanitizedReason, "管理员解封");
         return switch (provider) {
-            case LITEBANS -> "litebans:unban " + safeTarget;
-            case LIBERTYBANS -> "libertybans:unban " + safeTarget;
+            case LITEBANS -> "litebans:unban " + safeTarget + " " + reason;
+            case LIBERTYBANS -> "libertybans:unban " + safeTarget + " " + reason;
             case ADVANCEDBAN -> "advancedban:unban " + safeTarget;
             case CMI -> "cmi:unban " + safeTarget;
             case ESSENTIALS -> "essentials:unban " + safeTarget;
-            case CUSTOM -> applyTemplate(customTemplates.unban(), safeTarget, uuid, "", "");
+            case CUSTOM -> applyTemplate(customTemplates.unban(), safeTarget, uuid, "", reason);
             case VANILLA -> "pardon " + safeTarget;
         };
     }
