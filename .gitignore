@@ -31,6 +31,12 @@ android-app/android/app/release/
 *.pem
 *.key
 
+# C++ / xmake (LeviLamina)
+**/.xmake/
+levilamina-plugin/bin/
+*.dll
+*.pdb
+
 # OS
 .DS_Store
 Thumbs.db

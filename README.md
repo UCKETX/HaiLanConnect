@@ -70,7 +70,11 @@
 - **多封禁插件与白名单无缝管理**：自动检测并原生联动 **LiteBans**（异步读取数据库活跃封禁、支持解封理由与命名空间指令）、**LibertyBans**、**AdvancedBan**、**CMI**、**EssentialsX** 与原版 Paper 封禁列表，支持 `bans.provider: custom` 自定义模板；内置服务器**白名单开关、`enforce-whitelist` 强制模式及增删玩家**管理。
 - **玩家控制与流式控制台**：在线 / 离线玩家查询、踢出、永久 / 限时封禁、解封、游戏模式切换、回血饱食、传送、OP 管理、私信、全服公告，以及 Log4j2 实时控制台日志流与主线程安全指令执行。
 
-### 3. 液态玻璃 Android 客户端 (`android-app/`)
+### 3. LeviLamina 基岩版原生插件 (`levilamina-plugin/`)
+- 面向 **BDS 1.26.60 / LeviLamina 26.60.9** 的原生 C++20 插件，内置 Boost.Beast + OpenSSL 3 单端口 HTTPS/WSS 服务端与 10 年期 ECDSA 自签证书生成，与 Android 客户端 100% 协议兼容。
+- 支持 Windows 宿主机与 BDS 进程监控、`Level::$tick` 精确 TPS/MSPT、热力图持久化、实时控制台流与密钥脱敏、在线/离线玩家管理与持久化封禁，以及自动对接 **LegacyMoney (LLMoney)** 或可配置 **计分板** 经济后端。详见 [levilamina-plugin/README.md](levilamina-plugin/README.md)。
+
+### 4. 液态玻璃 Android 客户端 (`android-app/`)
 - **高刷满帧液态玻璃引擎**：自研单次离屏降采样图集引擎（`HaiLanGlassHost`）与严格槽位钳位 GLSL 折射着色器（`shaders/hailan_glass.frag`），零 `BackdropFilter` 打断渲染通道，配合 60Hz 背景捕获节流与 `RepaintBoundary` 隔离，120Hz 旗舰稳跑无卡顿。
 - **物理弹簧动效与顶部胶囊通知**：真实 `SpringSimulation` 物理弹簧驱动的页面切换、交错入场、滚动数字与顶部胶囊提示（`FlToast`），支持上滑关闭且绝不遮挡底部导航栏。
 - **内置可交互演示模式（Demo Mode）**：无需先装服务端，打开 App 即可一键体验完整热力图、实时曲线、经济 / 权限编辑与控制台指令。
@@ -132,6 +136,7 @@ HaiLanConnect/
 │   ├── API_PROTOCOL.md           # HTTP REST + WebSocket + RBAC 协议文档
 │   └── screenshots/              # README 展示截图
 ├── plugin/                       # Paper 1.21.x (Java 21) 插件与 JUnit 5 测试套件
+├── levilamina-plugin/            # Bedrock LeviLamina 26.60.9 (C++20 / xmake) 原生插件
 └── android-app/                  # Flutter (Material 3 · Liquid Glass) Android 客户端与测试套件
 ```
 

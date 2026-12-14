@@ -1,4 +1,4 @@
-name: Build HaiLanConnect (Paper Plugin & Android APK)
+name: Build HaiLanConnect (Paper, LeviLamina & Android)
 
 on:
   push:
@@ -237,9 +237,54 @@ jobs:
           path: android-app/build/app/outputs/flutter-apk/HaiLanConnect-Android-release.apk
           if-no-files-found: error
 
+  build-levilamina:
+    name: Build LeviLamina 26.60.9 Plugin (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+          package-cache: true
+          package-cache-key: ${{ runner.os }}-ll-${{ hashFiles('levilamina-plugin/xmake.lua') }}
+          project-path: levilamina-plugin
+          build-cache: true
+          build-cache-key: ${{ runner.os }}-ll-${{ hashFiles('levilamina-plugin/src/**', 'VERSION') }}
+
+      - name: Setup LLVM 22
+        uses: ZhongRuoyu/setup-llvm@v0
+        with:
+          llvm-version: 22
+
+      - name: Build HaiLanConnect LeviLamina Plugin (clang-cl)
+        working-directory: levilamina-plugin
+        shell: pwsh
+        run: |
+          xmake f -p windows -a x64 -m release --toolchain=clang-cl -y
+          xmake
+
+      - name: Package LeviLamina Plugin ZIP
+        working-directory: levilamina-plugin
+        shell: pwsh
+        run: |
+          $ver = (Get-Content ..\VERSION -Raw).Trim()
+          Compress-Archive -Path bin\HaiLanConnect -DestinationPath "bin\HaiLanConnect-LeviLamina-$ver-windows-x64.zip" -Force
+
+      - name: Upload LeviLamina Plugin Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HaiLanConnect-LeviLamina-Windows-x64
+          path: levilamina-plugin/bin/HaiLanConnect-LeviLamina-*.zip
+          if-no-files-found: error
+
   publish-release:
     name: Publish GitHub Release
-    needs: [ build-plugin, build-android ]
+    needs: [ build-plugin, build-levilamina, build-android ]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
 
@@ -248,6 +293,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: HaiLanConnect-Paper-1.21-JAR
+          path: release-assets
+
+      - name: Download LeviLamina Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: HaiLanConnect-LeviLamina-Windows-x64
           path: release-assets
 
       - name: Download Android Artifact
