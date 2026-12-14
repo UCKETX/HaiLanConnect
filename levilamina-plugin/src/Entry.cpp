@@ -18,6 +18,7 @@
 #include "mc/server/commands/CommandOrigin.h"
 #include "mc/server/commands/CommandOutput.h"
 #include "mc/server/commands/CommandPermissionLevel.h"
+#include "mc/world/actor/player/Player.h"
 #include "mc/world/level/Level.h"
 
 #include "Common.h"
@@ -96,7 +97,7 @@ bool Entry::enable() {
 
     mConnectListener = bus.emplaceListener<ll::event::PlayerConnectEvent>(
         [this](ll::event::PlayerConnectEvent& ev) {
-            auto&                   pl = ev.self();
+            Player&                 pl = ev.self();
             std::string const       uuid = pl.getUuid().asString();
             std::string const       xuid = pl.getXuid();
             std::string const       name = pl.getRealName();
@@ -126,7 +127,7 @@ bool Entry::enable() {
 
     mJoinListener = bus.emplaceListener<ll::event::PlayerJoinEvent>(
         [this](ll::event::PlayerJoinEvent& ev) {
-            auto&                   pl   = ev.self();
+            Player&                 pl   = ev.self();
             std::string const       uuid = pl.getUuid().asString();
             std::string const       xuid = pl.getXuid();
             std::string const       name = pl.getRealName();
