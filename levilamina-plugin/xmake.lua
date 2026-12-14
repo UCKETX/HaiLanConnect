@@ -18,28 +18,12 @@ if not has_config("vs_runtime") then
     set_runtimes("MD")
 end
 
-local function read_project_version()
-    local verFile = path.join(os.scriptdir(), "..", "VERSION")
-    if os.isfile(verFile) then
-        local content = io.readfile(verFile)
-        if content then
-            local trimmed = content:match("^%s*(.-)%s*$")
-            if trimmed and #trimmed > 0 then
-                return trimmed
-            end
-        end
-    end
-    return "1.0.0"
-end
-
-local modVer = read_project_version()
-
 target("HaiLanConnect")
-    set_version(modVer)
+    set_version("1.0.2")
     add_rules("@levibuildscript/linkrule")
     add_rules("@levibuildscript/modpacker", {
         modName = "HaiLanConnect",
-        modVersion = modVer
+        modVersion = "1.0.2"
     })
     if is_plat("windows") then
         add_defines(
@@ -50,7 +34,7 @@ target("HaiLanConnect")
             "_HAS_CXX23=1",
             "BOOST_ALL_NO_LIB",
             "BOOST_ERROR_CODE_HEADER_ONLY",
-            'HAILAN_PLUGIN_VERSION="' .. modVer .. '"'
+            'HAILAN_PLUGIN_VERSION="1.0.2"'
         )
         set_exceptions("none") -- 避免 xmake 默认 /EHsc 与 /EHa 冲突
         add_cxflags("/EHa", "/utf-8", "/W4", "/w44265", "/w44289", "/w44296", "/w45263", "/w44738", "/w45204")
