@@ -244,7 +244,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --no-checkout --depth=1 "https://x-access-token:${env:GH_TOKEN}@github.com/${env:GITHUB_REPOSITORY}.git" .
+          git fetch --depth=1 origin "${env:GITHUB_SHA}"
+          if ($LASTEXITCODE -ne 0) {
+            git fetch --depth=1 origin "${env:GITHUB_REF}"
+          }
+          git checkout --detach FETCH_HEAD
 
       - name: Setup xmake
         uses: xmake-io/github-action-setup-xmake@v1
