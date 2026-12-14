@@ -11,7 +11,7 @@ option_end()
 -- 对应 BDS 1.26.60 / LeviLamina 26.60.9
 add_requires("levilamina 26.60.9", {configs = {target_type = get_config("target_type")}})
 add_requires("levibuildscript")
-add_requires("boost", {configs = {header_only = true, filesystem = false}})
+add_requires("boost", {configs = {asio = true, filesystem = false}})
 add_requires("openssl3")
 
 if not has_config("vs_runtime") then
