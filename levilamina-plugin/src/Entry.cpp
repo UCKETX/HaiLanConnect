@@ -155,7 +155,7 @@ bool Entry::enable() {
             }
             broadcastPlayerDelta("join", name, countOnlinePlayers());
         },
-        ll::event::EventPriority::Monitor
+        ll::event::EventPriority::Lowest
     );
 
     mDisconnectListener = bus.emplaceListener<ll::event::PlayerDisconnectEvent>(
@@ -163,7 +163,7 @@ bool Entry::enable() {
             int remaining = std::max(0, countOnlinePlayers() - 1);
             broadcastPlayerDelta("quit", ev.self().getRealName(), remaining);
         },
-        ll::event::EventPriority::Monitor
+        ll::event::EventPriority::Lowest
     );
 
     // 若插件在开服完成后被动态启用，直接注册命令并刷新状态

@@ -78,7 +78,7 @@ void ConsoleService::start() {
                 onConsoleOutput(ev.message());
             }
         },
-        ll::event::EventPriority::Monitor
+        ll::event::EventPriority::Lowest
     );
 }
 
