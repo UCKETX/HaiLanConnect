@@ -107,12 +107,9 @@ float readAttrValue(Player const& player, Attribute const& attr, float fallback)
 }
 
 void setAttrValue(Player& player, Attribute const& attr, float value) {
-    auto* attrs = player.getAttributes().get();
-    if (!attrs) return;
-    (void)attrs->setCurrentValue(attr, value);
     auto mut = player.getMutableAttribute(attr);
-    if (mut.mInstance->mPtr) {
-        attrs->setDirty(*mut.mInstance->mPtr);
+    if (auto attrs = mut.mContext->mAttributeMap) {
+        (void)attrs->setCurrentValue(attr, value);
     }
 }
 
@@ -189,7 +186,7 @@ nlohmann::json PlayerService::serializeOnlinePlayer(Player& player) const {
 
     int pingMs = 0;
     if (auto netStatus = player.getNetworkStatus()) {
-        pingMs = static_cast<int>(netStatus->mAveragePing.count());
+        pingMs = static_cast<int>(netStatus->mAveragePing->count());
     }
 
     int foodLevel = static_cast<int>(std::lround(readAttrValue(player, Player::HUNGER(), 20.0f)));
